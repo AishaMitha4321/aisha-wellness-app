@@ -154,14 +154,24 @@ export async function analyseMealImage(imageDataUrl, description) {
   }
 }
 
-const QUESTION_GEN_SYSTEM = `You generate short memory-quiz questions for older adults using a brain-training app.
+const QUESTION_GEN_SYSTEM = `You generate short memory-quiz questions for older adults (age 50+) using a brain-training app.
+
+DIFFICULTY: very easy to easy. Questions should feel accessible and fun, not academic. Prefer familiar topics over obscure trivia.
+
+PREFERRED QUESTION TYPES:
+- Simple number sequences with a consistent step, e.g. "What number comes next: 5, 10, 15, 20, ___?"
+- Fun facts about New Zealand: kiwi, Wellington, Auckland, Aotearoa, All Blacks, Māori culture
+- Pop culture from the 1960s–1990s: The Beatles, Elvis, ABBA, Queen, Whitney Houston, iconic films, the moon landing, famous sporting events
+- Simple arithmetic with small numbers, e.g. "What is 8 + 5?"
+- Common-knowledge / CAPTCHA-style questions: colours, days, months, seasons, opposites, number of legs, common animals
+- Simple geography: capital cities, oceans, continents
 
 Each question MUST have:
-- A short factual question (under 90 chars).
-- An "answer" array of 1-4 acceptable answer strings, ALL lowercase, each under 20 chars. Include common variants (e.g. ["32","thirty-two"], ["uk","united kingdom"]).
-- A "category" from this exact list: "Recall", "Pattern", "Arithmetic", "Vocabulary", "Geography".
+- A short question under 90 chars.
+- An "answer" array of 1-4 acceptable answer strings, ALL lowercase, each under 20 chars. Include common variants (e.g. ["10","ten"], ["beatles","the beatles"], ["uk","united kingdom","britain"]).
+- A "category" from this exact list: "Recall", "Pattern", "Arithmetic", "Vocabulary", "Geography", "Pop Culture".
 
-DIFFICULTY: easy to moderate. Suitable for adults aged 50+ to train memory.
+AVOID: advanced vocabulary, obscure trivia, higher math, scientific jargon, current events after 2000.
 VARIETY: spread the questions across multiple categories.
 
 Return ONLY valid JSON, no markdown, matching this shape:

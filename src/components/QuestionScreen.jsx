@@ -52,8 +52,12 @@ export default function QuestionScreen({ question, questionIndex, total, isRepea
   // Use the same lenient rules as the main answer check (typo & digit/word tolerant)
   const retryMatches = checkAnswer(retryInput, question.answer)
 
-  // Display form of the correct answer — capitalise first letter
-  const correctDisplay = question.answer[0].charAt(0).toUpperCase() + question.answer[0].slice(1)
+  // Display form of the correct answer — title-case each word so proper
+  // nouns like "the beatles" or "neil armstrong" render nicely.
+  const correctDisplay = question.answer[0]
+    .split(' ')
+    .map((w) => w ? w.charAt(0).toUpperCase() + w.slice(1) : w)
+    .join(' ')
 
   const progress = (questionIndex / total) * 100
 
