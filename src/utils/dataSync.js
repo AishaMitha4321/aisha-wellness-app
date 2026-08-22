@@ -40,6 +40,17 @@ export async function upsertSleepLog({ date, hours, quality }) {
   return error ? { ok: false, error: error.message } : { ok: true }
 }
 
+/**
+ * Delete the sleep log for a given date. Sleep rows are unique per
+ * (user_id, date) and RLS filters to the current user, so this deletes
+ * exactly one row.
+ */
+export async function deleteSleepLog(date) {
+  if (!supabaseConfigured) return { ok: false, error: 'Not configured' }
+  const { error } = await supabase.from('sleep_logs').delete().eq('date', date)
+  return error ? { ok: false, error: error.message } : { ok: true }
+}
+
 function rowToSleepLog(row) {
   return {
     date:    row.date,

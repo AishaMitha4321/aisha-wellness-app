@@ -3,7 +3,7 @@ import { initBank, selectForSession, recordAttempt, ensureUnseen } from './utils
 import { supabaseConfigured } from './utils/supabase'
 import { getSession, onAuthChange, fetchProfile } from './utils/auth'
 import {
-  fetchSleepLogs, upsertSleepLog,
+  fetchSleepLogs, upsertSleepLog, deleteSleepLog,
   fetchDietLogs,  insertDietLog, updateDietLog, deleteDietLog,
   fetchMemorySessions, insertMemorySession,
 } from './utils/dataSync'
@@ -18,6 +18,7 @@ import DietLogScreen from './components/DietLogScreen'
 import DietAnalysisScreen from './components/DietAnalysisScreen'
 import DietRecsScreen from './components/DietRecsScreen'
 import DietHistoryScreen from './components/DietHistoryScreen'
+import SleepHistoryScreen from './components/SleepHistoryScreen'
 import SpeakerButton from './components/SpeakerButton'
 import LoginScreen from './components/LoginScreen'
 import SignupScreen from './components/SignupScreen'
@@ -121,6 +122,25 @@ export default function App() {
     if (changed) {
       const res = await upsertSleepLog(changed)
       if (!res.ok) console.warn('Sleep save failed:', res.error)
+    }
+  }
+
+  // When set, SleepScreen jumps straight into enter-hours mode for this date.
+  const [editingSleepLog, setEditingSleepLog] = useState(null)
+
+  function handleEditSleep(log) {
+    setEditingSleepLog({ date: log.date, quality: log.quality })
+    setScreen('sleep')
+  }
+
+  async function handleDeleteSleep(date) {
+    const prev = sleepLogs
+    setSleepLogs(prev.filter((l) => l.date !== date))
+    const res = await deleteSleepLog(date)
+    if (!res.ok) {
+      console.warn('Sleep delete failed:', res.error)
+      const fresh = await fetchSleepLogs()
+      setSleepLogs(fresh)
     }
   }
 
@@ -433,9 +453,22 @@ export default function App() {
 
       {screen === 'sleep' && (
         <SleepScreen
+          key={editingSleepLog ? `edit-${editingSleepLog.date}` : 'main'}
           logs={sleepLogs}
           onLogsChange={handleSleepLogsChange}
-          onHome={() => setScreen('home')}
+          onHome={() => { setEditingSleepLog(null); setScreen('home') }}
+          onViewHistory={() => { setEditingSleepLog(null); setScreen('sleep-history') }}
+          initialEditLog={editingSleepLog}
+          onEditFinished={() => { setEditingSleepLog(null); setScreen('sleep-history') }}
+        />
+      )}
+
+      {screen === 'sleep-history' && (
+        <SleepHistoryScreen
+          logs={sleepLogs}
+          onEdit={handleEditSleep}
+          onDelete={handleDeleteSleep}
+          onBack={() => setScreen('sleep')}
         />
       )}
 

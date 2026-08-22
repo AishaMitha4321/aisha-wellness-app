@@ -116,6 +116,12 @@ function getMonthAvgComment(avg) {
   return 'Slightly above average — consistency matters most.'
 }
 
+function formatDateLabel(dateStr) {
+  if (!dateStr) return ''
+  const d = new Date(dateStr + 'T12:00:00')
+  return d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'short' })
+}
+
 function getMonthlyAverage(logs) {
   const now   = new Date()
   const year  = now.getFullYear()
@@ -129,13 +135,23 @@ function getMonthlyAverage(logs) {
 }
 
 /* ─── Main component ─────────────────────────────────────── */
-export default function SleepScreen({ logs, onLogsChange, onHome }) {
+export default function SleepScreen({
+  logs,
+  onLogsChange,
+  onHome,
+  onViewHistory,
+  initialEditLog = null,     // { date, quality } when editing an existing entry
+  onEditFinished,            // called after save-in-edit-mode or back-out
+}) {
+  const editing = !!initialEditLog
   const [tab,          setTab]          = useState('Year')
-  const [subScreen,    setSubScreen]    = useState('main') // 'main' | 'choose-date' | 'enter-hours'
-  const [selectedDate, setSelectedDate] = useState(() => new Date().toISOString().slice(0, 10))
+  const [subScreen,    setSubScreen]    = useState(editing ? 'enter-hours' : 'main')
+  const [selectedDate, setSelectedDate] = useState(() =>
+    editing ? initialEditLog.date : new Date().toISOString().slice(0, 10)
+  )
   const [bedTime,      setBedTime]      = useState('')
   const [wakeTime,     setWakeTime]     = useState('')
-  const [quality,      setQuality]      = useState(null) // 'bad' | 'okay' | 'good'
+  const [quality,      setQuality]      = useState(editing ? initialEditLog.quality : null)
 
   const calculatedHours = useMemo(() => {
     if (!bedTime || !wakeTime) return null
@@ -159,7 +175,11 @@ export default function SleepScreen({ logs, onLogsChange, onHome }) {
     setBedTime('')
     setWakeTime('')
     setQuality(null)
-    setSubScreen('main')
+    if (editing) {
+      onEditFinished?.()
+    } else {
+      setSubScreen('main')
+    }
   }
 
   /* ── Choose-date sub-screen ── */
@@ -195,13 +215,19 @@ export default function SleepScreen({ logs, onLogsChange, onHome }) {
     const showResult = calculatedHours != null
     const hoursOK    = showResult && calculatedHours > 0 && calculatedHours <= 24
     const canSave    = hoursOK && !!quality
+    const handleBack = editing
+      ? () => onEditFinished?.()
+      : () => setSubScreen('choose-date')
+    const heading = editing
+      ? `Edit sleep for ${formatDateLabel(selectedDate)}`
+      : 'When did you sleep?'
     return (
       <div className="screen sleep-screen">
-        <button className="btn-back" onClick={() => setSubScreen('choose-date')} aria-label="Back">
+        <button className="btn-back" onClick={handleBack} aria-label="Back">
           <BackIcon />
         </button>
 
-        <h2 className="sleep-sub-heading">When did you sleep?</h2>
+        <h2 className="sleep-sub-heading">{heading}</h2>
 
         <div className="sleep-time-inputs">
           <label className="sleep-time-field">
@@ -319,6 +345,12 @@ export default function SleepScreen({ logs, onLogsChange, onHome }) {
         Add sleep hours
       </button>
 
+      {logs.length > 0 && onViewHistory && (
+        <button className="sleep-add-btn" style={{ marginTop: 10 }} onClick={onViewHistory}>
+          View past logs
+        </button>
+      )}
+
       <button className="home-btn" onClick={onHome} style={{ marginTop: 12 }} aria-label="Go home">
         <span className="home-btn-label">Home</span>
         <HomeIcon />
@@ -360,7 +392,7 @@ function SleepList({ data }) {
   )
 }
 
-function barColor(hours, quality) {
+export function barColor(hours, quality) {
   if (hours == null) return '#C5D5E8'             // no data → neutral grey-blue
   // Legacy logs may have no quality recorded — assume "okay" so they still
   // get a sensible colour rather than disappearing from the chart.
