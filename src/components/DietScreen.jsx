@@ -16,7 +16,7 @@ const LABELS = {
   fats:       'Fats',
 }
 
-export default function DietScreen({ logs, onLogMeal, onSeeRecs, onHome }) {
+export default function DietScreen({ logs, onLogMeal, onSeeRecs, onViewHistory, onHome }) {
   const [view, setView] = useState('day')
 
   const today = new Date().toISOString().slice(0, 10)
@@ -101,6 +101,11 @@ export default function DietScreen({ logs, onLogMeal, onSeeRecs, onHome }) {
         <button className="start-btn" onClick={onLogMeal}>
           Log a meal
         </button>
+        {logs.length > 0 && (
+          <button className="diet-recs-btn" onClick={onViewHistory}>
+            View past meals
+          </button>
+        )}
         {logs.length > 0 && (
           <button className="diet-recs-btn" onClick={onSeeRecs}>
             See recommendations

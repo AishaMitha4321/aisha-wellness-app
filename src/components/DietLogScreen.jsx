@@ -1,9 +1,9 @@
 import { useState, useRef } from 'react'
 import MicButton from './MicButton'
 
-export default function DietLogScreen({ onAnalyse, onBack }) {
+export default function DietLogScreen({ onAnalyse, onBack, isEditing = false, initialDescription = '' }) {
   const [imageDataUrl, setImageDataUrl] = useState(null)
-  const [description, setDescription]   = useState('')
+  const [description, setDescription]   = useState(initialDescription)
   const fileInputRef = useRef(null)
 
   const canAnalyse = imageDataUrl !== null || description.trim().length > 3
@@ -27,7 +27,7 @@ export default function DietLogScreen({ onAnalyse, onBack }) {
         <BackIcon />
       </button>
 
-      <h2 className="diet-heading">Log a meal</h2>
+      <h2 className="diet-heading">{isEditing ? 'Edit meal' : 'Log a meal'}</h2>
 
       {/* Photo upload area */}
       <p className="diet-section-label">Add photo of your meal</p>

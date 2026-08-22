@@ -1,5 +1,12 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback } from 'react'
 import { initBank, selectForSession, recordAttempt, ensureUnseen } from './utils/questionBank'
+import { supabaseConfigured } from './utils/supabase'
+import { getSession, onAuthChange, fetchProfile } from './utils/auth'
+import {
+  fetchSleepLogs, upsertSleepLog,
+  fetchDietLogs,  insertDietLog, updateDietLog, deleteDietLog,
+  fetchMemorySessions, insertMemorySession,
+} from './utils/dataSync'
 import HomeScreen from './components/HomeScreen'
 import SetupScreen from './components/SetupScreen'
 import QuestionScreen from './components/QuestionScreen'
@@ -10,35 +17,28 @@ import DietScreen from './components/DietScreen'
 import DietLogScreen from './components/DietLogScreen'
 import DietAnalysisScreen from './components/DietAnalysisScreen'
 import DietRecsScreen from './components/DietRecsScreen'
+import DietHistoryScreen from './components/DietHistoryScreen'
 import SpeakerButton from './components/SpeakerButton'
+import LoginScreen from './components/LoginScreen'
+import SignupScreen from './components/SignupScreen'
+import ProfileScreen from './components/ProfileScreen'
 
 // The bank tops itself up on demand, so this is just a UI sanity cap.
 const MAX_QUESTIONS = 30
 
 const FONT_SCALES = [0.85, 1, 1.15, 1.3, 1.5]
 
-// ─── localStorage helpers ──────────────────────────────────
-function loadJSON(key, fallback) {
-  try { return JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback }
-  catch { return fallback }
-}
-function saveJSON(key, value) {
-  try { localStorage.setItem(key, JSON.stringify(value)) } catch { /* quota */ }
-}
-
 export default function App() {
   const [screen, setScreen] = useState('home')
 
-  // Text size scale — persisted across sessions
+  // ─── Text size (still device-local — a device preference, not user data) ─
   const [fontScale, setFontScale] = useState(() => {
     const stored = parseFloat(localStorage.getItem('aisha_font_scale'))
     return FONT_SCALES.includes(stored) ? stored : 1
   })
-
   useEffect(() => {
     localStorage.setItem('aisha_font_scale', String(fontScale))
   }, [fontScale])
-
   function handleFontScaleStep(delta) {
     const i = FONT_SCALES.indexOf(fontScale)
     const next = Math.min(FONT_SCALES.length - 1, Math.max(0, i + delta))
@@ -47,48 +47,88 @@ export default function App() {
   const canShrinkText = FONT_SCALES.indexOf(fontScale) > 0
   const canGrowText   = FONT_SCALES.indexOf(fontScale) < FONT_SCALES.length - 1
 
-  // Question bank — initialised on mount, persisted in IndexedDB
+  // ─── Question bank (still device-local — game state, not user data) ─────
   const [bankReady,   setBankReady]   = useState(false)
   const [bankError,   setBankError]   = useState('')
-  const [bankLoading, setBankLoading] = useState(false) // true while topping up
-
+  const [bankLoading, setBankLoading] = useState(false)
   useEffect(() => {
     initBank()
       .then(() => setBankReady(true))
-      .catch(e => {
-        console.error(e)
-        setBankError('Could not load the question bank.')
-      })
+      .catch(e => { console.error(e); setBankError('Could not load the question bank.') })
   }, [])
 
-  // Session history: { date, score, total, memoryScore, memoryTotal }[]
-  const [sessionHistory, setSessionHistory] = useState(() =>
-    loadJSON('aisha_sessions', [])
-  )
+  // ─── Auth session ───────────────────────────────────────────────────────
+  const [session,     setSession]     = useState(null)
+  const [authLoading, setAuthLoading] = useState(true)
+  const [profile,     setProfile]     = useState(null)
 
-  // Sleep logs: { date: 'YYYY-MM-DD', hours: number }[]
-  const [sleepLogs, setSleepLogs] = useState(() =>
-    loadJSON('aisha_sleep_logs', [])
-  )
+  // Bootstrap: check current session on mount, then subscribe to changes.
+  useEffect(() => {
+    let unsubscribe = () => {}
+    ;(async () => {
+      const s = await getSession()
+      setSession(s)
+      setAuthLoading(false)
+      unsubscribe = onAuthChange((newSession) => {
+        setSession(newSession)
+        if (!newSession) {
+          setProfile(null)
+          setSleepLogs([]); setDietLogs([]); setSessionHistory([])
+          setScreen('login')
+        }
+      })
+    })()
+    return () => unsubscribe()
+  }, [])
 
-  function handleSleepLogsChange(newLogs) {
+  // ─── User data (Supabase-backed) ────────────────────────────────────────
+  const [sessionHistory, setSessionHistory] = useState([])
+  const [sleepLogs,      setSleepLogs]      = useState([])
+  const [dietLogs,       setDietLogs]       = useState([])
+  const [dataLoading,    setDataLoading]    = useState(false)
+
+  // When a session appears (login / signup / refresh), pull the user's data.
+  const loadUserData = useCallback(async () => {
+    setDataLoading(true)
+    const [p, sleep, diet, sessions] = await Promise.all([
+      fetchProfile(),
+      fetchSleepLogs(),
+      fetchDietLogs(),
+      fetchMemorySessions(),
+    ])
+    setProfile(p)
+    setSleepLogs(sleep)
+    setDietLogs(diet)
+    setSessionHistory(sessions)
+    setDataLoading(false)
+  }, [])
+
+  useEffect(() => {
+    if (session) loadUserData()
+  }, [session, loadUserData])
+
+  // ─── Sleep logs — optimistic + Supabase upsert ──────────────────────────
+  async function handleSleepLogsChange(newLogs) {
+    // The SleepScreen replaces the whole array; find the newly-touched entry
+    // by diff and upsert just that one row. In practice there's exactly one
+    // insert/update per Save.
+    const prevByDate = new Map(sleepLogs.map((l) => [l.date, l]))
+    const changed = newLogs.find((l) => {
+      const prev = prevByDate.get(l.date)
+      return !prev || prev.hours !== l.hours || prev.quality !== l.quality
+    })
     setSleepLogs(newLogs)
-    saveJSON('aisha_sleep_logs', newLogs)
+    if (changed) {
+      const res = await upsertSleepLog(changed)
+      if (!res.ok) console.warn('Sleep save failed:', res.error)
+    }
   }
 
-  // Diet logs: { id, date, timestamp, description, mealLabel, macros, mindAligned, mindNote }[]
-  const [dietLogs, setDietLogs] = useState(() =>
-    loadJSON('aisha_diet_logs', [])
-  )
-
-  // Ephemeral diet flow — never persisted
+  // ─── Diet logs — ephemeral analysis + Supabase insert/update/delete ─────
   const [pendingMealImage, setPendingMealImage] = useState(null)
   const [pendingMealDesc,  setPendingMealDesc]  = useState('')
-
-  function handleDietLogsChange(newLogs) {
-    setDietLogs(newLogs)
-    saveJSON('aisha_diet_logs', newLogs)
-  }
+  // When set, the next Save updates this existing log row instead of inserting.
+  const [editingMealId,    setEditingMealId]    = useState(null)
 
   function handleAnalyseMeal(imageDataUrl, description) {
     setPendingMealImage(imageDataUrl)
@@ -96,34 +136,95 @@ export default function App() {
     setScreen('diet-analysis')
   }
 
-  function handleSaveMeal(analysisResult) {
+  function handleEditMeal(log) {
+    setEditingMealId(log.id)
+    setPendingMealDesc(log.description || '')
+    setPendingMealImage(null) // photo is not stored on the log
+    setScreen('diet-log')
+  }
+
+  async function handleDeleteMeal(id) {
+    // Optimistically remove; on failure refetch to keep UI honest.
+    const prev = dietLogs
+    setDietLogs(prev.filter((l) => l.id !== id))
+    const res = await deleteDietLog(id)
+    if (!res.ok) {
+      console.warn('Diet delete failed:', res.error)
+      const fresh = await fetchDietLogs()
+      setDietLogs(fresh)
+    }
+  }
+
+  async function handleSaveMeal(analysisResult) {
+    const now = new Date()
+
+    if (editingMealId) {
+      // ── Edit path: patch the existing row, keep its id / date / timestamp
+      const patch = {
+        description: pendingMealDesc,
+        mealLabel:   analysisResult.mealLabel,
+        macros:      analysisResult.macros,
+        mindAligned: analysisResult.mindAligned,
+        mindNote:    analysisResult.mindNote,
+      }
+      const res = await updateDietLog(editingMealId, patch)
+      if (res.ok) {
+        setDietLogs((prev) => prev.map((l) => l.id === editingMealId ? res.log : l))
+      } else {
+        console.warn('Diet update failed:', res.error)
+        // Fall back: patch locally so the user still sees their edit in-session.
+        setDietLogs((prev) => prev.map((l) => l.id === editingMealId ? { ...l, ...patch } : l))
+      }
+      setEditingMealId(null)
+      setPendingMealImage(null)
+      setPendingMealDesc('')
+      setScreen('diet-history')
+      return
+    }
+
+    // ── Create path: insert a new log
     const log = {
-      id:          Date.now().toString(),
-      date:        new Date().toISOString().slice(0, 10),
-      timestamp:   new Date().toISOString(),
+      date:        now.toISOString().slice(0, 10),
+      timestamp:   now.toISOString(),
       description: pendingMealDesc,
       mealLabel:   analysisResult.mealLabel,
       macros:      analysisResult.macros,
       mindAligned: analysisResult.mindAligned,
       mindNote:    analysisResult.mindNote,
     }
-    handleDietLogsChange([...dietLogs, log])
+    const res = await insertDietLog(log)
+    if (res.ok) {
+      setDietLogs((prev) => [...prev, res.log])
+    } else {
+      console.warn('Diet save failed:', res.error)
+      // Fall back to local-only so the user still sees their entry in-session.
+      setDietLogs((prev) => [...prev, { ...log, id: Date.now().toString() }])
+    }
     setPendingMealImage(null)
     setPendingMealDesc('')
     setScreen('diet')
   }
 
   function handleDiscardMeal() {
+    // Return to whichever entry point makes sense: back to history if editing,
+    // otherwise back to the log-a-meal screen.
+    if (editingMealId) {
+      setEditingMealId(null)
+      setPendingMealImage(null)
+      setPendingMealDesc('')
+      setScreen('diet-history')
+      return
+    }
     setPendingMealImage(null)
     setPendingMealDesc('')
     setScreen('diet-log')
   }
 
-  // In-game state
+  // ─── Memory game ────────────────────────────────────────────────────────
   const [gameQuestions, setGameQuestions] = useState([])
-  const [repeatIds, setRepeatIds]         = useState(new Set())
-  const [currentIndex, setCurrentIndex]   = useState(0)
-  const [answers, setAnswers]             = useState([]) // boolean[]
+  const [repeatIds,     setRepeatIds]     = useState(new Set())
+  const [currentIndex,  setCurrentIndex]  = useState(0)
+  const [answers,       setAnswers]       = useState([])
 
   function handleSelectFeature(feat) {
     if (feat === 'memory') setScreen('setup')
@@ -137,17 +238,10 @@ export default function App() {
     setBankLoading(true)
     setBankError('')
     try {
-      // 80% of the session is meant to be unseen — and keep a 25-question buffer
-      // so the bank always has fresh material ready for next time.
       const neededUnseen = Math.max(Math.ceil(clamped * 0.8), 25)
       const topUp = await ensureUnseen(neededUnseen)
-      if (!topUp.ok) {
-        // Generation failed (offline / no API key). We continue with what we have;
-        // selectForSession will overflow into the correct/wrong pools.
-        console.warn('Question top-up failed:', topUp.error)
-      } else if (topUp.generated > 0) {
-        console.log(`Question bank topped up with ${topUp.generated} new questions.`)
-      }
+      if (!topUp.ok)                       console.warn('Question top-up failed:', topUp.error)
+      else if (topUp.generated > 0)        console.log(`Question bank topped up with ${topUp.generated} new questions.`)
       const { questions: selected, repeatIds: rids } = selectForSession(clamped)
       if (selected.length === 0) {
         setBankError("Couldn't load any questions. Check your connection and try again.")
@@ -163,8 +257,7 @@ export default function App() {
     }
   }
 
-  function handleAnswer(isCorrect) {
-    // Record the attempt against the bank immediately so progress survives a refresh mid-game.
+  async function handleAnswer(isCorrect) {
     const currentQ = gameQuestions[currentIndex]
     if (currentQ) recordAttempt(currentQ.id, isCorrect)
 
@@ -172,28 +265,26 @@ export default function App() {
     setAnswers(newAnswers)
 
     if (currentIndex + 1 >= gameQuestions.length) {
-      // ── Game complete ──────────────────────────────────────
       const rawScore  = newAnswers.filter(Boolean).length
       const rawTotal  = gameQuestions.length
-
-      // Memory score: how well did they do on revisited questions?
       const repeatResults = gameQuestions
         .map((q, i) => ({ isRepeat: repeatIds.has(q.id), correct: newAnswers[i] }))
         .filter((r) => r.isRepeat)
       const memoryScore = repeatResults.filter((r) => r.correct).length
       const memoryTotal = repeatResults.length
 
-      const session = {
-        date: new Date().toISOString(),
-        score:       rawScore,
-        total:       rawTotal,
-        memoryScore,
-        memoryTotal,
+      const sessionRow = {
+        date:  new Date().toISOString(),
+        score: rawScore, total: rawTotal,
+        memoryScore, memoryTotal,
       }
-      const updatedSessions = [...sessionHistory, session]
-      setSessionHistory(updatedSessions)
-      saveJSON('aisha_sessions', updatedSessions)
-
+      const res = await insertMemorySession(sessionRow)
+      if (res.ok) {
+        setSessionHistory((prev) => [...prev, res.session])
+      } else {
+        console.warn('Session save failed:', res.error)
+        setSessionHistory((prev) => [...prev, sessionRow])
+      }
       setScreen('results')
     } else {
       setCurrentIndex((i) => i + 1)
@@ -202,9 +293,63 @@ export default function App() {
 
   const lastSession = sessionHistory[sessionHistory.length - 1]
 
+  // ─── Gate on auth ──────────────────────────────────────────────────────
+  // 1) Bootstrap loading — show nothing brief flash.
+  if (authLoading) {
+    return <div className="app-shell" style={{ '--font-scale': fontScale }} />
+  }
+
+  // 2) Not signed in — show login or signup only. No toolbar. No app router.
+  if (!session) {
+    if (!supabaseConfigured) {
+      return (
+        <div className="app-shell" style={{ '--font-scale': fontScale }}>
+          <div className="screen auth-screen">
+            <h1 className="auth-heading">Not configured</h1>
+            <p className="auth-sub">
+              Add <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> to
+              <code>.env.local</code> then restart the dev server.
+            </p>
+          </div>
+        </div>
+      )
+    }
+    return (
+      <div className="app-shell" style={{ '--font-scale': fontScale }}>
+        {screen === 'signup' ? (
+          <SignupScreen
+            onSignedIn={() => setScreen('home')}
+            onGoToLogin={() => setScreen('login')}
+          />
+        ) : (
+          <LoginScreen
+            onSignedIn={() => setScreen('home')}
+            onGoToSignup={() => setScreen('signup')}
+          />
+        )}
+      </div>
+    )
+  }
+
+  // 3) Signed in — the full app.
   return (
     <div className="app-shell" style={{ '--font-scale': fontScale }}>
-      {/* Persistent top-right toolbar: speaker on every screen + text-size on home */}
+      {/* Left toolbar: profile (home only) */}
+      {screen === 'home' && (
+        <div className="app-toolbar app-toolbar--left">
+          <button
+            type="button"
+            className="profile-btn"
+            onClick={() => setScreen('profile')}
+            aria-label="Open profile"
+            title={profile?.username ? `Profile — ${profile.username}` : 'Profile'}
+          >
+            <ProfileIcon />
+          </button>
+        </div>
+      )}
+
+      {/* Right toolbar: speaker on every screen + text-size on home */}
       <div className="app-toolbar">
         {screen === 'home' && (
           <div className="text-size-controls" role="group" aria-label="Adjust text size">
@@ -214,18 +359,14 @@ export default function App() {
               onClick={() => handleFontScaleStep(-1)}
               disabled={!canShrinkText}
               aria-label="Decrease text size"
-            >
-              A
-            </button>
+            >A</button>
             <button
               type="button"
               className="text-size-btn text-size-btn--large"
               onClick={() => handleFontScaleStep(1)}
               disabled={!canGrowText}
               aria-label="Increase text size"
-            >
-              A
-            </button>
+            >A</button>
           </div>
         )}
         <SpeakerButton />
@@ -237,6 +378,15 @@ export default function App() {
           sessions={sessionHistory}
           sleepLogs={sleepLogs}
           dietLogs={dietLogs}
+        />
+      )}
+
+      {screen === 'profile' && (
+        <ProfileScreen
+          username={profile?.username || ''}
+          onProfileChange={(newUsername) => setProfile((p) => ({ ...p, username: newUsername }))}
+          onSignedOut={() => setScreen('login')}
+          onHome={() => setScreen('home')}
         />
       )}
 
@@ -278,10 +428,7 @@ export default function App() {
       )}
 
       {screen === 'graph' && (
-        <GraphScreen
-          sessions={sessionHistory}
-          onHome={() => setScreen('home')}
-        />
+        <GraphScreen sessions={sessionHistory} onHome={() => setScreen('home')} />
       )}
 
       {screen === 'sleep' && (
@@ -295,16 +442,37 @@ export default function App() {
       {screen === 'diet' && (
         <DietScreen
           logs={dietLogs}
-          onLogMeal={() => setScreen('diet-log')}
+          onLogMeal={() => { setEditingMealId(null); setPendingMealDesc(''); setPendingMealImage(null); setScreen('diet-log') }}
           onSeeRecs={() => setScreen('diet-recs')}
+          onViewHistory={() => setScreen('diet-history')}
           onHome={() => setScreen('home')}
+        />
+      )}
+
+      {screen === 'diet-history' && (
+        <DietHistoryScreen
+          logs={dietLogs}
+          onEdit={handleEditMeal}
+          onDelete={handleDeleteMeal}
+          onBack={() => setScreen('diet')}
         />
       )}
 
       {screen === 'diet-log' && (
         <DietLogScreen
+          isEditing={!!editingMealId}
+          initialDescription={pendingMealDesc}
           onAnalyse={handleAnalyseMeal}
-          onBack={() => setScreen('diet')}
+          onBack={() => {
+            if (editingMealId) {
+              setEditingMealId(null)
+              setPendingMealImage(null)
+              setPendingMealDesc('')
+              setScreen('diet-history')
+            } else {
+              setScreen('diet')
+            }
+          }}
         />
       )}
 
@@ -328,3 +496,11 @@ export default function App() {
   )
 }
 
+function ProfileIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+      <circle cx="12" cy="8" r="4" stroke="currentColor" strokeWidth="2" />
+      <path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  )
+}
