@@ -1,0 +1,7 @@
+# Netlify build settings — every push to main deploys https://lotus.netlify.app
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "20"

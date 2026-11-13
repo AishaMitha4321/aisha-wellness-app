@@ -28,7 +28,7 @@ tap targets, and high-contrast pastel palettes.
 - **IndexedDB** + **localStorage** for all persistence — there is no backend
   database. State lives on the device.
 - **Cloudflare Worker** (`proxy/`) as the API proxy in production.
-- Deployed to **GitHub Pages**.
+- Deployed to **Netlify** (https://lotus.netlify.app).
 
 ### Commands
 
@@ -81,10 +81,13 @@ client bundle or the repo. CORS is restricted to an `ALLOWED_ORIGINS` list.
 
 ### Deployment
 
-- Built and published to **GitHub Pages** via
-  [.github/workflows/deploy.yml](.github/workflows/deploy.yml).
-- [vite.config.js](vite.config.js) sets `base: '/aisha-wellness-app/'` so Pages
-  serves assets from the repo subpath. This only affects the build, not dev.
+- Hosted on **Netlify** at https://lotus.netlify.app. Netlify is connected to
+  the GitHub repo and deploys every push to `main`, using the build settings in
+  [netlify.toml](netlify.toml).
+- The site is served from the domain root, so [vite.config.js](vite.config.js)
+  uses the default `base` (`/`).
+- Build-time config comes from the committed `.env.production` (public values
+  only). The proxy's `ALLOWED_ORIGINS` must include the Netlify URL.
 
 ### Conventions
 

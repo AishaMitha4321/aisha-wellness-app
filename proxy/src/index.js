@@ -11,7 +11,7 @@
  */
 
 const ALLOWED_ORIGINS = [
-  'https://morrcriven.github.io',
+  'https://lotus.netlify.app',
   'http://localhost:5173',  // vite dev
   'http://localhost:4173',  // vite preview
 ]
