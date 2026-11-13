@@ -1,4 +1,5 @@
 import { useState, useMemo } from 'react'
+import CaregiverBadge from './CaregiverBadge'
 
 const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
 const DAYS_SHORT   = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun']
@@ -28,6 +29,15 @@ const COLOR_BY_SCORE = [
   '#27ae60', // 4 — green
 ]
 
+// Badge colours for the quality tag — beside per-day bars, and on the rows of
+// the past-logs screen. Keyed on quality alone, unlike the bar colour, which
+// blends quality with hours.
+export const QUALITY_BADGE = {
+  bad:  { label: 'Bad',  bg: '#c0392b', fg: '#FFFFFF' },
+  okay: { label: 'Okay', bg: '#f1c40f', fg: '#4A3B00' },
+  good: { label: 'Good', bg: '#27ae60', fg: '#FFFFFF' },
+}
+
 function hoursBucket(hours) {
   if (hours <= 4) return 0
   if (hours <= 7) return 1
@@ -52,30 +62,24 @@ function aggregate(logs) {
 function getChartData(logs, tab) {
   const now   = new Date()
   const year  = now.getFullYear()
-  const month = now.getMonth() // 0-indexed
 
+  // Year — one bar per calendar year that has logs (current year always shown)
   if (tab === 'Year') {
+    const years = [...new Set([...logs.map(l => l.date.slice(0, 4)), String(year)])].sort()
+    return years.map(y => ({
+      label: y,
+      ...aggregate(logs.filter(l => l.date.startsWith(y))),
+    }))
+  }
+
+  // Month — one bar per month of the current year
+  if (tab === 'Month') {
     return MONTHS_SHORT.map((label, i) => {
       const monthLogs = logs.filter(l => {
         const d = new Date(l.date + 'T12:00:00')
         return d.getFullYear() === year && d.getMonth() === i
       })
       return { label, ...aggregate(monthLogs) }
-    })
-  }
-
-  if (tab === 'Month') {
-    const daysInMonth = new Date(year, month + 1, 0).getDate()
-    const numWeeks    = Math.ceil(daysInMonth / 7)
-    return Array.from({ length: numWeeks }, (_, w) => {
-      const startDay = w * 7 + 1
-      const endDay   = Math.min(startDay + 6, daysInMonth)
-      const weekLogs = logs.filter(l => {
-        const d = new Date(l.date + 'T12:00:00')
-        return d.getFullYear() === year && d.getMonth() === month &&
-               d.getDate() >= startDay && d.getDate() <= endDay
-      })
-      return { label: `Wk ${w + 1}`, ...aggregate(weekLogs) }
     })
   }
 
@@ -89,7 +93,12 @@ function getChartData(logs, tab) {
       d.setDate(startOfWeek.getDate() + i)
       const dateStr = d.toISOString().slice(0, 10)
       const log     = logs.find(l => l.date === dateStr)
-      return { label, value: log ? log.hours : null, quality: log?.quality }
+      return {
+        label,
+        value:   log ? log.hours : null,
+        quality: log?.quality,
+        addedByCaregiver: !!log?.addedByCaregiver,
+      }
     })
   }
 
@@ -101,6 +110,7 @@ function getChartData(logs, tab) {
     label:   todayLabel,
     value:   todayLog ? todayLog.hours : null,
     quality: todayLog?.quality,
+    addedByCaregiver: !!todayLog?.addedByCaregiver,
   }]
 }
 
@@ -132,6 +142,32 @@ function getMonthlyAverage(logs) {
   })
   if (!monthLogs.length) return null
   return monthLogs.reduce((s, l) => s + l.hours, 0) / monthLogs.length
+}
+
+// What the speaker button reads on the main tracker, per tab.
+function getNarration(tab, chartData, monthlyAvg, monthName) {
+  if (tab === 'Year') {
+    const year = String(new Date().getFullYear())
+    const avg  = chartData.find(d => d.label === year)?.value
+    return avg != null
+      ? `Your yearly average of sleep for ${year} is ${avg.toFixed(1)} hours.`
+      : `No sleep logged in ${year} yet.`
+  }
+  if (tab === 'Month') {
+    return monthlyAvg !== null
+      ? `Your average sleep for ${monthName} is ${monthlyAvg.toFixed(1)} hours.`
+      : `No sleep logged in ${monthName} yet.`
+  }
+  if (tab === 'Week') {
+    const logged = chartData.filter(d => d.value != null)
+    if (!logged.length) return 'No sleep logged this week yet.'
+    const avg = logged.reduce((s, d) => s + d.value, 0) / logged.length
+    return `Your average sleep for this week is ${avg.toFixed(1)} hours.`
+  }
+  const today = chartData[0]?.value
+  return today != null
+    ? `Today you have logged ${today.toFixed(1)} hours of sleep.`
+    : "You haven't logged any sleep today yet."
 }
 
 /* ─── Main component ─────────────────────────────────────── */
@@ -295,9 +331,10 @@ export default function SleepScreen({
   const captionText  = getCaptionText(tab)
   const monthlyAvg   = tab === 'Month' ? getMonthlyAverage(logs) : null
   const monthName    = new Date().toLocaleString('default', { month: 'long' })
+  const narration    = getNarration(tab, chartData, monthlyAvg, monthName)
 
   return (
-    <div className="screen sleep-screen">
+    <div className="screen sleep-screen" data-narration={narration}>
       <button className="btn-back" onClick={onHome} aria-label="Back to home">
         <BackIcon />
       </button>
@@ -321,7 +358,7 @@ export default function SleepScreen({
 
       {/* Data list */}
       <div className="sleep-list">
-        <SleepList data={chartData} />
+        <SleepList data={chartData} showQuality={tab === 'Day' || tab === 'Week'} />
       </div>
 
       {/* Monthly average summary */}
@@ -362,7 +399,7 @@ export default function SleepScreen({
 }
 
 /* ─── Sleep List (MacroFactor-style) ─────────────────────── */
-function SleepList({ data }) {
+function SleepList({ data, showQuality }) {
   const maxVal  = Math.max(...data.map(d => d.value ?? 0), 9)
   const wideLabel = data.length === 1
 
@@ -382,6 +419,22 @@ function SleepList({ data }) {
                 />
               )}
             </div>
+            {d.addedByCaregiver && <CaregiverBadge />}
+            {showQuality && (
+              <span className="sleep-row-quality-slot">
+                {d.quality && QUALITY_BADGE[d.quality] && (
+                  <span
+                    className="sleep-row-quality"
+                    style={{
+                      background: QUALITY_BADGE[d.quality].bg,
+                      color:      QUALITY_BADGE[d.quality].fg,
+                    }}
+                  >
+                    {QUALITY_BADGE[d.quality].label}
+                  </span>
+                )}
+              </span>
+            )}
             <span className="sleep-row-value" style={{ color: d.value != null ? color : undefined }}>
               {d.value != null ? `${d.value.toFixed(1)}h` : '—'}
             </span>

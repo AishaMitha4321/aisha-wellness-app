@@ -1,12 +1,13 @@
 import { useState } from 'react'
+import CaregiverBadge from './CaregiverBadge'
 
 const MIND_TARGETS = { fruitsVeg: 40, protein: 25, fibreCarbs: 25, fats: 10 }
 
 const COLORS = {
-  fruitsVeg:  '#FFC2D1', // pink
-  protein:    '#ADD4F0', // blue
-  fibreCarbs: '#FFE066', // yellow
-  fats:       '#D6CEF5', // lavender
+  fruitsVeg:  '#EC6A8F', // pink
+  protein:    '#4A9BD9', // blue
+  fibreCarbs: '#E8A317', // yellow
+  fats:       '#9B87E0', // lavender
 }
 
 const LABELS = {
@@ -29,9 +30,14 @@ export default function DietScreen({ logs, onLogMeal, onSeeRecs, onViewHistory, 
   const currentLogs = view === 'day' ? todayLogs : weekLogs
   const isReference = currentLogs.length === 0
   const macros      = isReference ? MIND_TARGETS : getMacroAverage(currentLogs)
+  const period      = view === 'day' ? 'today' : 'this week'
+  const narration   = isReference
+    ? `You haven't logged any meals ${period} yet.`
+    : `Your diet for ${period} is ${macros.fibreCarbs} percent fibre and carbs, ${macros.fats} percent fats, `
+      + `${macros.fruitsVeg} percent fruits and vegetables, and ${macros.protein} percent protein.`
 
   return (
-    <div className="screen diet-screen">
+    <div className="screen diet-screen" data-narration={narration}>
       <button className="btn-back" onClick={onHome} aria-label="Back">
         <BackIcon />
       </button>
@@ -82,6 +88,7 @@ export default function DietScreen({ logs, onLogMeal, onSeeRecs, onViewHistory, 
         <div className="diet-meals-list">
           {todayLogs.map((log) => (
             <div key={log.id} className="diet-meal-row">
+              {log.addedByCaregiver && <CaregiverBadge />}
               <span className="diet-meal-time">{formatTime(log.timestamp)}</span>
               <span className="diet-meal-label">{log.mealLabel}</span>
               <span className={`diet-mind-badge diet-mind-badge--${log.mindAligned ? 'yes' : 'no'}`}>
@@ -167,7 +174,7 @@ function DietPieChart({ macros, isReference }) {
   })
 
   return (
-    <svg width="200" height="200" viewBox="0 0 200 200" style={{ display: 'block', margin: '0 auto' }} aria-label="Diet macro pie chart">
+    <svg width="260" height="260" viewBox="0 0 200 200" style={{ display: 'block', margin: '0 auto', maxWidth: '100%' }} aria-label="Diet macro pie chart">
       {/* White backing circle */}
       <circle cx={cx} cy={cy} r={R + 10} fill="white" />
 

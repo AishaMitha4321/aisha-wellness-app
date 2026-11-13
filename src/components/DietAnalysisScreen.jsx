@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react'
 import { analyseMealImage } from '../utils/openai'
+import { lastWeekMeals, getConsistentGaps, gapTip } from '../utils/mindDiet'
 
 const COLORS = {
-  fruitsVeg:  '#FFC2D1', // pink
-  protein:    '#ADD4F0', // blue
-  fibreCarbs: '#FFE066', // yellow
-  fats:       '#D6CEF5', // lavender
+  fruitsVeg:  '#EC6A8F', // pink
+  protein:    '#4A9BD9', // blue
+  fibreCarbs: '#E8A317', // yellow
+  fats:       '#9B87E0', // lavender
 }
 
 const LABELS = {
@@ -15,7 +16,7 @@ const LABELS = {
   fats:       'Fats',
 }
 
-export default function DietAnalysisScreen({ imageDataUrl, description, onSave, onDiscard }) {
+export default function DietAnalysisScreen({ imageDataUrl, description, logs = [], onSave, onDiscard }) {
   const [status, setStatus]   = useState('loading') // 'loading' | 'done' | 'error'
   const [result, setResult]   = useState(null)
   const [errorMsg, setErrorMsg] = useState('')
@@ -34,8 +35,19 @@ export default function DietAnalysisScreen({ imageDataUrl, description, onSave, 
     run()
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const m = result?.macros ?? {}
+  // Food groups missing from most of this week's meals, counting this one.
+  const gaps = result ? getConsistentGaps([...lastWeekMeals(logs), { macros: result.macros }]) : []
+  const tip  = gaps.length > 0 ? gapTip(gaps) : ''
+  const narration = status === 'done' && result
+    ? `${result.mealLabel}. Your meal is ${result.highlight}. ${result.mindNote} `
+      + `It is ${m.fruitsVeg ?? 0} percent fruits and vegetables, ${m.protein ?? 0} percent protein, `
+      + `${m.fibreCarbs ?? 0} percent fibre and carbs, and ${m.fats ?? 0} percent fats.`
+      + (tip ? ` Tip for your next meals: ${tip}` : '')
+    : undefined
+
   return (
-    <div className="screen diet-analysis-screen">
+    <div className="screen diet-analysis-screen" data-narration={narration}>
       <button className="btn-back" onClick={onDiscard} aria-label="Back">
         <BackIcon />
       </button>
@@ -80,6 +92,16 @@ export default function DietAnalysisScreen({ imageDataUrl, description, onSave, 
             <span className="diet-mind-icon">{result.mindAligned ? '✓' : '!'}</span>
             <p>{result.mindNote}</p>
           </div>
+
+          {/* Suggestion when recent meals keep missing a food group */}
+          {tip && (
+            <div className="diet-rec-card" style={{ marginBottom: 18 }}>
+              <div className="diet-rec-header">
+                <span className="diet-rec-macro-name">Tip for your next meals</span>
+              </div>
+              <p className="diet-rec-text">{tip}</p>
+            </div>
+          )}
 
           {/* Macro bars */}
           <div className="diet-analysis-macros">

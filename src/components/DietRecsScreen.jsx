@@ -1,3 +1,5 @@
+import { getConsistentGaps } from '../utils/mindDiet'
+
 const MIND_TARGETS = { fruitsVeg: 40, protein: 25, fibreCarbs: 25, fats: 10 }
 
 const MIND_RECS = {
@@ -46,27 +48,32 @@ export default function DietRecsScreen({ logs, onBack, onHome }) {
     }
   }
 
-  // Compute which macros need attention (>5pp off target)
+  // Food groups missing from most of this week's meals (see mindDiet.js), plus
+  // fats running more than 5pp over target.
   const recs = []
   if (avgMacros) {
-    if (avgMacros.fruitsVeg < MIND_TARGETS.fruitsVeg - 5) {
-      recs.push({ key: 'fruitsVeg', avg: avgMacros.fruitsVeg, target: MIND_TARGETS.fruitsVeg, dir: 'low' })
-    }
-    if (avgMacros.protein < MIND_TARGETS.protein - 5) {
-      recs.push({ key: 'protein', avg: avgMacros.protein, target: MIND_TARGETS.protein, dir: 'low' })
-    }
-    if (avgMacros.fibreCarbs < MIND_TARGETS.fibreCarbs - 5) {
-      recs.push({ key: 'fibreCarbs', avg: avgMacros.fibreCarbs, target: MIND_TARGETS.fibreCarbs, dir: 'low' })
+    for (const key of getConsistentGaps(weekLogs)) {
+      recs.push({ key, avg: avgMacros[key], target: MIND_TARGETS[key], dir: 'low' })
     }
     if (avgMacros.fats > MIND_TARGETS.fats + 5) {
       recs.push({ key: 'fats', avg: avgMacros.fats, target: MIND_TARGETS.fats, dir: 'high' })
     }
   }
 
-  const isOnTrack = hasLogs && recs.length === 0
+  // Too few meals to spot a pattern yet — don't call that "well balanced".
+  const needsMore = hasLogs && recs.length === 0 && weekLogs.length < 3
+  const isOnTrack = hasLogs && recs.length === 0 && !needsMore
+  const targets   = recs.map(({ key, target }) => `${MIND_RECS[key].label.toLowerCase()} at ${target} percent`)
+  const narration = !hasLogs ? undefined
+    : (needsMore
+        ? 'Log a few more meals this week to get personalised suggestions. '
+        : isOnTrack
+        ? 'Your diet is well balanced and closely follows MIND diet principles. Keep it up! '
+        : `Your recommendations for your diet are to target ${targets.join(', ')}. `)
+      + MIND_NARRATION
 
   return (
-    <div className="screen diet-recs-screen">
+    <div className="screen diet-recs-screen" data-narration={narration}>
       <button className="btn-back" onClick={onBack} aria-label="Back">
         <BackIcon />
       </button>
@@ -81,6 +88,10 @@ export default function DietRecsScreen({ logs, onBack, onHome }) {
             Back to Diet
           </button>
         </div>
+      )}
+
+      {needsMore && (
+        <p className="diet-empty-state">Log a few more meals this week to get personalised suggestions.</p>
       )}
 
       {isOnTrack && (
@@ -138,6 +149,11 @@ const MIND_TIPS = [
   { icon: '🫒', text: 'Use olive oil as your main cooking fat' },
   { icon: '🚫', text: 'Limit red meat, butter, cheese, pastries, and fried food' },
 ]
+
+const MIND_NARRATION = 'The MIND diet consists of fish or seafood once a week, poultry twice a week, '
+  + 'berries twice a week, leafy greens daily, four or more servings of legumes per week, '
+  + 'five or more servings of nuts per week, the use of olive oil for cooking, '
+  + 'and limiting red meat, butter, cheese, pastries and fried food.'
 
 function BackIcon() {
   return (

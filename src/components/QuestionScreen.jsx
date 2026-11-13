@@ -127,7 +127,10 @@ export default function QuestionScreen({ question, questionIndex, total, isRepea
 
       {/* ── Wrong answer overlay — must type correct answer to continue ── */}
       {phase === 'retry' && (
-        <div className="feedback-overlay">
+        <div
+          className="feedback-overlay"
+          data-narration={`Not quite, the correct answer is ${correctDisplay}. Type it out, or press the microphone icon to speak to continue.`}
+        >
           <div className="feedback-emoji">❌</div>
           <p className="feedback-verdict feedback-wrong">Not quite…</p>
           <p className="retry-question-text">{question.question}</p>

@@ -5,8 +5,12 @@ export default function ResultsScreen({ score, total, memoryScore, memoryTotal, 
   const rawPct    = Math.round((score / total) * 100)
   const memPct    = memoryTotal > 0 ? Math.round((memoryScore / memoryTotal) * 100) : null
 
+  const narration = `Well done! Your total score was ${score} out of ${total}. `
+    + (memPct !== null ? `Your memory improvement score was ${memoryScore} out of ${memoryTotal}. ` : '')
+    + `My recommendations for you: ${recommendation} Do you want to view your progress graph?`
+
   return (
-    <div className="screen">
+    <div className="screen" data-narration={narration}>
       <h2 className="results-heading">Well done! Your total score was</h2>
 
       {/* Raw score */}
@@ -40,8 +44,8 @@ export default function ResultsScreen({ score, total, memoryScore, memoryTotal, 
       <p className="graph-prompt">Do you want to view your progress graph?</p>
 
       <div className="yn-row">
-        <button className="yn-btn" onClick={onViewGraph}>Yes</button>
-        <button className="yn-btn" onClick={onHome}>No</button>
+        <button className="yn-btn yn-btn--yes" onClick={onViewGraph}>Yes</button>
+        <button className="yn-btn yn-btn--no" onClick={onHome}>No</button>
       </div>
 
       <div className="home-indicator" style={{ marginTop: 'auto' }} />

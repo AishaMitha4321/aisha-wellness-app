@@ -2,13 +2,15 @@ import { useState, useRef, useEffect } from 'react'
 import { chatWithAisha } from '../utils/openai'
 import MicButton from './MicButton'
 
-const FEATURES = [
+// Exported so the caregiver's patient view shows the same three cards.
+export const FEATURES = [
   { id: 'memory', label: 'Memory', icon: <BrainIcon /> },
   { id: 'sleep',  label: 'Sleep',  icon: <MoonIcon /> },
   { id: 'diet',   label: 'Diet',   icon: <LeafIcon /> },
 ]
 
 export default function HomeScreen({
+  username,
   onSelect,
   sessions = [],
   sleepLogs = [],
@@ -64,12 +66,14 @@ export default function HomeScreen({
   }
 
   const hasMessages = messages.length > 0
+  const narration = `${username ? `Hi ${username}, what` : 'What'} can I help you with today? `
+    + 'I can help with memory, sleep or diet. If you have questions, type or click the microphone icon to speak below.'
 
   return (
-    <div className="screen home-screen">
+    <div className="screen home-screen" data-narration={narration}>
       {/* Header — shrinks once conversation starts */}
       <h1 className={`home-heading${hasMessages ? ' home-heading--compact' : ''}`}>
-        What can I help you with today?
+        {username ? `Hello ${username}, what` : 'What'} can I help you with today?
       </h1>
       <div className="home-divider" />
 
@@ -196,21 +200,34 @@ function SummaryItem({ icon, text, muted }) {
   )
 }
 
+// Closing line, matched to how well the session actually went — praise only
+// where it's earned, encouragement everywhere else.
+function encouragement(pct) {
+  if (pct >= 80) return 'Keep it up!'
+  if (pct >= 50) return 'Nice work — keep going!'
+  return 'Keep going — every round helps!'
+}
+
+function scorePct(session) {
+  if (!session.total) return 0
+  return Math.round((session.score / session.total) * 100)
+}
+
 function getMemorySummary(sessions) {
   if (!sessions || sessions.length === 0) {
     return 'Play your first Memory Game to start tracking your progress!'
   }
   const last    = sessions[sessions.length - 1]
-  const lastPct = Math.round((last.score / last.total) * 100)
+  const lastPct = scorePct(last)
   if (sessions.length === 1) {
-    return `You scored ${last.score}/${last.total} (${lastPct}%) on your first session. Keep it up!`
+    return `You scored ${last.score}/${last.total} (${lastPct}%) on your first session. ${encouragement(lastPct)}`
   }
   const prev    = sessions[sessions.length - 2]
-  const prevPct = Math.round((prev.score / prev.total) * 100)
+  const prevPct = scorePct(prev)
   if (lastPct > prevPct) {
     return `Your memory is getting stronger! Latest score: ${last.score}/${last.total} (up from ${prevPct}%).`
   } else if (lastPct === prevPct) {
-    return `Consistent performance! You scored ${last.score}/${last.total} in your last session.`
+    return `You matched your last score: ${last.score}/${last.total} (${lastPct}%). ${encouragement(lastPct)}`
   } else {
     return `Your latest score was ${last.score}/${last.total} (${lastPct}%). A little practice goes a long way!`
   }

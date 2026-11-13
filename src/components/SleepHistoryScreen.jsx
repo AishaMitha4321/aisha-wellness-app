@@ -1,24 +1,26 @@
 import { useMemo, useState } from 'react'
-import { barColor } from './SleepScreen'
+import { barColor, QUALITY_BADGE } from './SleepScreen'
+import CaregiverBadge from './CaregiverBadge'
 
-export default function SleepHistoryScreen({ logs, onEdit, onDelete, onBack }) {
+export default function SleepHistoryScreen({ logs, onEdit, onDelete, onBack, days = 7 }) {
   const [confirmingDate, setConfirmingDate] = useState(null)
 
-  // Past 7 days, sorted newest first.
-  const grouped = useMemo(() => groupByDay(logs), [logs])
+  // Past `days` days, sorted newest first.
+  const grouped = useMemo(() => groupByDay(logs, days), [logs, days])
   const isEmpty = grouped.length === 0
+  const narration = getNarration(grouped)
 
   return (
-    <div className="screen diet-history-screen">
+    <div className="screen diet-history-screen" data-narration={narration}>
       <button className="btn-back" onClick={onBack} aria-label="Back">
         <BackIcon />
       </button>
 
       <h1 className="diet-heading">Past sleep logs</h1>
-      <p className="diet-recs-sub">Last 7 days</p>
+      <p className="diet-recs-sub">Last {days} days</p>
 
       {isEmpty && (
-        <p className="diet-empty-state">No sleep logged in the last 7 days.</p>
+        <p className="diet-empty-state">No sleep logged in the last {days} days.</p>
       )}
 
       {grouped.map(({ dayLabel, log }) => (
@@ -36,22 +38,24 @@ export default function SleepHistoryScreen({ logs, onEdit, onDelete, onBack }) {
                 />
               ) : (
                 <>
+                  {log.addedByCaregiver && <CaregiverBadge />}
                   <span
                     className="diet-meal-label"
                     style={{ color: barColor(log.hours, log.quality), fontWeight: 800 }}
                   >
                     {log.hours.toFixed(1)} h
                   </span>
-                  <span
-                    className="diet-mind-badge"
-                    style={{
-                      background: barColor(log.hours, log.quality),
-                      color: 'white',
-                      textTransform: 'capitalize',
-                    }}
-                  >
-                    {log.quality}
-                  </span>
+                  {QUALITY_BADGE[log.quality] && (
+                    <span
+                      className="diet-mind-badge"
+                      style={{
+                        background: QUALITY_BADGE[log.quality].bg,
+                        color:      QUALITY_BADGE[log.quality].fg,
+                      }}
+                    >
+                      {QUALITY_BADGE[log.quality].label}
+                    </span>
+                  )}
                   <button
                     type="button"
                     className="diet-meal-icon-btn"
@@ -98,10 +102,21 @@ function ConfirmDelete({ onConfirm, onCancel }) {
 
 // ─── Helpers ─────────────────────────────────────────────────
 
-function groupByDay(logs) {
+// What the speaker button reads: today's and yesterday's logs only.
+function getNarration(grouped) {
+  const clause = (label) => {
+    const log = grouped.find(g => g.dayLabel === label)?.log
+    if (!log) return `${label} you haven't logged any sleep`
+    const quality = QUALITY_BADGE[log.quality] ? ` and had a ${log.quality} sleep` : ''
+    return `${label} you logged ${log.hours.toFixed(1)} hours${quality}`
+  }
+  return `Past sleep logs: ${clause('Today')}, ${clause('Yesterday').toLowerCase()}.`
+}
+
+function groupByDay(logs, days) {
   const now = new Date()
   const startOfDay = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x }
-  const cutoff = startOfDay(new Date(now.getTime() - 6 * 24 * 60 * 60 * 1000))
+  const cutoff = startOfDay(new Date(now.getTime() - (days - 1) * 24 * 60 * 60 * 1000))
   const todayStr     = now.toISOString().slice(0, 10)
   const yesterdayStr = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
 

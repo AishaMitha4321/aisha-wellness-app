@@ -129,20 +129,28 @@ export function totalQuestions() {
   return r[0]?.values?.[0]?.[0] ?? 0
 }
 
+// Maths = arithmetic plus numeric sequences. Day/month/letter patterns count as
+// general knowledge.
+const MATHS_WHERE = "(category = 'Arithmetic' OR (category = 'Pattern' AND question GLOB '*[0-9]*'))"
+const GK_WHERE    = `NOT ${MATHS_WHERE}`
+const MATHS_SHARE = 0.25
+
+function _countWhere(where) {
+  const r = db.exec(`SELECT COUNT(*) FROM questions WHERE ${where}`)
+  return r[0]?.values?.[0]?.[0] ?? 0
+}
+
 /**
- * Pick `count` questions for a session.
+ * Pick up to `count` rows matching `where`.
  *   15% from previously WRONG
  *    5% from previously CORRECT
  *   80% UNSEEN
  * Falls back gracefully when a pool is short.
- *
- * Returns { questions: Q[], repeatIds: Set<id> }.
- * repeatIds = ids drawn from the wrong/correct pools (used to compute the memory score).
  */
-export function selectForSession(count) {
-  const wrongRows   = _all('SELECT * FROM questions WHERE last_correct = 0')
-  const correctRows = _all('SELECT * FROM questions WHERE last_correct = 1')
-  const unseenRows  = _all('SELECT * FROM questions WHERE last_correct IS NULL')
+function _pick(where, count) {
+  const wrongRows   = _all(`SELECT * FROM questions WHERE last_correct = 0 AND ${where}`)
+  const correctRows = _all(`SELECT * FROM questions WHERE last_correct = 1 AND ${where}`)
+  const unseenRows  = _all(`SELECT * FROM questions WHERE last_correct IS NULL AND ${where}`)
 
   let wrongSlots   = Math.min(wrongRows.length,   Math.round(count * 0.15))
   let correctSlots = Math.min(correctRows.length, Math.round(count * 0.05))
@@ -164,8 +172,30 @@ export function selectForSession(count) {
   const correctPick = shuffle(correctRows).slice(0, correctSlots)
   const unseenPick  = shuffle(unseenRows).slice(0, newSlots)
 
-  const repeatIds = new Set([...wrongPick, ...correctPick].map(r => r.id))
-  const merged    = shuffle([...wrongPick, ...correctPick, ...unseenPick])
+  return {
+    rows:      [...wrongPick, ...correctPick, ...unseenPick],
+    repeatIds: [...wrongPick, ...correctPick].map(r => r.id),
+  }
+}
+
+/**
+ * Pick `count` questions for a session: 25% maths, 75% general knowledge.
+ * Within each bucket, draws from wrong/correct/unseen pools (see _pick).
+ * If one bucket is short, the other fills the gap.
+ *
+ * Returns { questions: Q[], repeatIds: Set<id> }.
+ * repeatIds = ids drawn from the wrong/correct pools (used to compute the memory score).
+ */
+export function selectForSession(count) {
+  const mathsCount = Math.round(count * MATHS_SHARE)
+  let maths = _pick(MATHS_WHERE, mathsCount)
+  const gk  = _pick(GK_WHERE, count - maths.rows.length)
+  if (maths.rows.length + gk.rows.length < count) {
+    maths = _pick(MATHS_WHERE, count - gk.rows.length)
+  }
+
+  const repeatIds = new Set([...maths.repeatIds, ...gk.repeatIds])
+  const merged    = shuffle([...maths.rows, ...gk.rows])
   return { questions: _rowsToQuestions(merged), repeatIds }
 }
 
@@ -183,18 +213,21 @@ export function recordAttempt(questionId, correct) {
 }
 
 /**
- * Make sure the bank has at least `neededUnseen` unseen questions.
- * If not, call OpenAI to generate a fresh batch.
+ * Make sure the bank has enough unseen general-knowledge questions to cover
+ * their 75% share of `neededUnseen`. If not, call OpenAI to generate a fresh batch.
  *
  * Returns { ok: boolean, error?: string, generated?: number }.
  * `ok` is true even if no top-up was needed.
  */
 export async function ensureUnseen(neededUnseen) {
   await initBank()
-  const have = countUnseen()
-  if (have >= neededUnseen) return { ok: true, generated: 0 }
+  // General knowledge drains 3x faster than maths, so top up on its share.
+  const neededGk = Math.ceil(neededUnseen * (1 - MATHS_SHARE))
+  const haveGk   = _countWhere(`last_correct IS NULL AND ${GK_WHERE}`)
+  if (haveGk >= neededGk) return { ok: true, generated: 0 }
 
-  const want = Math.max(20, neededUnseen - have + 10)
+  // Batches come back ~75% general knowledge, so scale up to cover the gap.
+  const want = Math.max(20, Math.ceil((neededGk - haveGk) / (1 - MATHS_SHARE)) + 10)
   const recent = _all('SELECT question FROM questions ORDER BY id DESC LIMIT 20')
     .map(r => r.question)
 

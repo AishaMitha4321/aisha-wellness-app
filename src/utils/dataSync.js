@@ -4,20 +4,26 @@
  * that used to live under `aisha_sleep_logs`, `aisha_diet_logs`, and
  * `aisha_sessions` now live in Supabase, protected by RLS.
  *
- * Each function reads the current user id from Supabase and returns errors
- * as {ok: false, error} so callers don't have to try/catch — matching the
+ * Each function takes the id of the user whose data is being read or written —
+ * the signed-in patient, or the patient a caregiver has open — and returns
+ * errors as {ok: false, error} so callers don't have to try/catch, matching the
  * pattern in auth.js.
+ *
+ * The user_id filters are load-bearing, not belt-and-braces: a caregiver's
+ * session can see their own rows AND every linked patient's rows, so RLS alone
+ * no longer narrows a query to one person.
  */
 import { supabase, supabaseConfigured } from './supabase'
 
 // ── Sleep ──────────────────────────────────────────────────────────────
 
 /** Returns an array of { date, hours, quality } sorted by date ascending. */
-export async function fetchSleepLogs() {
-  if (!supabaseConfigured) return []
+export async function fetchSleepLogs(userId) {
+  if (!supabaseConfigured || !userId) return []
   const { data, error } = await supabase
     .from('sleep_logs')
-    .select('id, date, hours, quality')
+    .select('id, user_id, created_by, date, hours, quality')
+    .eq('user_id', userId)
     .order('date', { ascending: true })
   if (error) { console.warn('fetchSleepLogs:', error.message); return [] }
   return (data ?? []).map(rowToSleepLog)
@@ -25,16 +31,17 @@ export async function fetchSleepLogs() {
 
 /**
  * Insert-or-update a sleep log for a given date. `hours` is a number,
- * `quality` is 'bad' | 'okay' | 'good'.
+ * `quality` is 'bad' | 'okay' | 'good'. `userId` is whose log it is;
+ * created_by is whoever actually entered it.
  */
-export async function upsertSleepLog({ date, hours, quality }) {
+export async function upsertSleepLog({ date, hours, quality }, userId) {
   if (!supabaseConfigured) return { ok: false, error: 'Not configured' }
   const session = await getSessionOrNull()
   if (!session) return { ok: false, error: 'Not signed in' }
   const { error } = await supabase
     .from('sleep_logs')
     .upsert(
-      { user_id: session.user.id, date, hours, quality },
+      { user_id: userId, created_by: session.user.id, date, hours, quality },
       { onConflict: 'user_id,date' },
     )
   return error ? { ok: false, error: error.message } : { ok: true }
@@ -42,12 +49,17 @@ export async function upsertSleepLog({ date, hours, quality }) {
 
 /**
  * Delete the sleep log for a given date. Sleep rows are unique per
- * (user_id, date) and RLS filters to the current user, so this deletes
- * exactly one row.
+ * (user_id, date), so filtering on both deletes exactly one row — without the
+ * user_id a caregiver would also delete their own row for that date.
  */
-export async function deleteSleepLog(date) {
+export async function deleteSleepLog(date, userId) {
   if (!supabaseConfigured) return { ok: false, error: 'Not configured' }
-  const { error } = await supabase.from('sleep_logs').delete().eq('date', date)
+  if (!userId) return { ok: false, error: 'No user' }
+  const { error } = await supabase
+    .from('sleep_logs')
+    .delete()
+    .eq('user_id', userId)
+    .eq('date', date)
   return error ? { ok: false, error: error.message } : { ok: true }
 }
 
@@ -56,28 +68,34 @@ function rowToSleepLog(row) {
     date:    row.date,
     hours:   Number(row.hours),
     quality: row.quality,
+    addedByCaregiver: isCaregiverEntry(row),
   }
 }
 
 // ── Diet ───────────────────────────────────────────────────────────────
 
+const DIET_COLUMNS =
+  'id, user_id, created_by, date, logged_at, description, meal_label, macros, mind_aligned, mind_note'
+
 /** Returns an array of diet log objects in the shape App.jsx already uses. */
-export async function fetchDietLogs() {
-  if (!supabaseConfigured) return []
+export async function fetchDietLogs(userId) {
+  if (!supabaseConfigured || !userId) return []
   const { data, error } = await supabase
     .from('diet_logs')
-    .select('id, date, logged_at, description, meal_label, macros, mind_aligned, mind_note')
+    .select(DIET_COLUMNS)
+    .eq('user_id', userId)
     .order('logged_at', { ascending: true })
   if (error) { console.warn('fetchDietLogs:', error.message); return [] }
   return (data ?? []).map(rowToDietLog)
 }
 
-export async function insertDietLog(log) {
+export async function insertDietLog(log, userId) {
   if (!supabaseConfigured) return { ok: false, error: 'Not configured' }
   const session = await getSessionOrNull()
   if (!session) return { ok: false, error: 'Not signed in' }
   const row = {
-    user_id:      session.user.id,
+    user_id:      userId,
+    created_by:   session.user.id,
     date:         log.date,
     logged_at:    log.timestamp,
     description:  log.description ?? null,
@@ -89,7 +107,7 @@ export async function insertDietLog(log) {
   const { data, error } = await supabase
     .from('diet_logs')
     .insert(row)
-    .select('id, date, logged_at, description, meal_label, macros, mind_aligned, mind_note')
+    .select(DIET_COLUMNS)
     .single()
   if (error) return { ok: false, error: error.message }
   return { ok: true, log: rowToDietLog(data) }
@@ -115,7 +133,7 @@ export async function updateDietLog(id, log) {
     .from('diet_logs')
     .update(patch)
     .eq('id', id)
-    .select('id, date, logged_at, description, meal_label, macros, mind_aligned, mind_note')
+    .select(DIET_COLUMNS)
     .single()
   if (error) return { ok: false, error: error.message }
   return { ok: true, log: rowToDietLog(data) }
@@ -138,17 +156,19 @@ function rowToDietLog(row) {
     macros:      row.macros       ?? {},
     mindAligned: row.mind_aligned ?? null,
     mindNote:    row.mind_note    ?? '',
+    addedByCaregiver: isCaregiverEntry(row),
   }
 }
 
 // ── Memory-game sessions ───────────────────────────────────────────────
 
 /** Returns an array of { date, score, total, memoryScore, memoryTotal }. */
-export async function fetchMemorySessions() {
-  if (!supabaseConfigured) return []
+export async function fetchMemorySessions(userId) {
+  if (!supabaseConfigured || !userId) return []
   const { data, error } = await supabase
     .from('memory_sessions')
     .select('id, played_at, score, total, memory_score, memory_total')
+    .eq('user_id', userId)
     .order('played_at', { ascending: true })
   if (error) { console.warn('fetchMemorySessions:', error.message); return [] }
   return (data ?? []).map(rowToSession)
@@ -186,6 +206,13 @@ function rowToSession(row) {
 }
 
 // ── Internal ───────────────────────────────────────────────────────────
+
+// True when someone other than the owner entered the row — i.e. a caregiver.
+// Rows predating the created_by column are treated as the patient's own.
+function isCaregiverEntry(row) {
+  return row.created_by != null && row.created_by !== row.user_id
+}
+
 async function getSessionOrNull() {
   const { data } = await supabase.auth.getSession()
   return data.session ?? null

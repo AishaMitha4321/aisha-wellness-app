@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { signInWithUsername } from '../utils/auth'
 import MicButton from './MicButton'
 
-export default function LoginScreen({ onSignedIn, onGoToSignup }) {
+export default function LoginScreen({ onSignedIn, onGoToSignup, mode = 'patient', onSwitchMode }) {
+  const isCaregiver = mode === 'caregiver'
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error,    setError]    = useState('')
@@ -13,7 +14,7 @@ export default function LoginScreen({ onSignedIn, onGoToSignup }) {
     if (loading) return
     setError('')
     setLoading(true)
-    const res = await signInWithUsername(username, password)
+    const res = await signInWithUsername(username, password, mode)
     setLoading(false)
     if (!res.ok) {
       setError(res.error)
@@ -28,8 +29,12 @@ export default function LoginScreen({ onSignedIn, onGoToSignup }) {
 
   return (
     <div className="screen auth-screen">
-      <h1 className="auth-heading">Welcome back</h1>
-      <p className="auth-sub">Sign in to continue.</p>
+      <h1 className="auth-heading">{isCaregiver ? 'Caregiver sign in' : 'Welcome back'}</h1>
+      <p className="auth-sub">
+        {isCaregiver
+          ? 'Sign in with your own caregiver username and password.'
+          : 'Sign in to continue.'}
+      </p>
 
       <form className="auth-form" onSubmit={handleSubmit}>
         <label className="auth-field">
@@ -82,7 +87,13 @@ export default function LoginScreen({ onSignedIn, onGoToSignup }) {
       <p className="auth-alt">
         New here?{' '}
         <button type="button" className="auth-link" onClick={onGoToSignup}>
-          Create an account
+          {isCaregiver ? 'Create a caregiver account' : 'Create an account'}
+        </button>
+      </p>
+
+      <p className="auth-alt">
+        <button type="button" className="auth-link" onClick={onSwitchMode}>
+          {isCaregiver ? 'Back to patient login' : 'Log in as caregiver'}
         </button>
       </p>
 

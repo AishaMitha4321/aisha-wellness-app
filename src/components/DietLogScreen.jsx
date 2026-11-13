@@ -22,7 +22,10 @@ export default function DietLogScreen({ onAnalyse, onBack, isEditing = false, in
   }
 
   return (
-    <div className="screen diet-log-screen">
+    <div
+      className="screen diet-log-screen"
+      data-narration="Take a photo of your meal or describe it below, or click the microphone icon to speak."
+    >
       <button className="btn-back" onClick={onBack} aria-label="Back">
         <BackIcon />
       </button>

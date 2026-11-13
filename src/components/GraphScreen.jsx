@@ -1,11 +1,14 @@
 import ProgressChart from './ProgressChart'
 
-export default function GraphScreen({ sessions, onHome }) {
+export default function GraphScreen({ sessions, onHome, onViewHistory, showEncouragement = true }) {
   const lastSession = sessions[sessions.length - 1]
   const hasMemory = lastSession?.memoryTotal > 0
 
   return (
-    <div className="screen graph-screen">
+    <div
+      className="screen graph-screen"
+      data-narration={showEncouragement ? 'Keep going! Play again tomorrow.' : undefined}
+    >
       <div className="chart-legend">
         <span className="legend-item">
           <span className="legend-dot" style={{ background: '#A8C4B8' }} />
@@ -23,7 +26,17 @@ export default function GraphScreen({ sessions, onHome }) {
         <ProgressChart sessions={sessions} />
       </div>
 
-      <p className="keep-going-text">Keep going!<br />Play again tomorrow 🌱</p>
+      {showEncouragement ? (
+        <p className="keep-going-text">Keep going!<br />Play again tomorrow 🌱</p>
+      ) : (
+        <div style={{ flex: 1 }} />
+      )}
+
+      {onViewHistory && sessions.length > 0 && (
+        <button className="sleep-add-btn" style={{ marginBottom: 12 }} onClick={onViewHistory}>
+          View past games
+        </button>
+      )}
 
       <button className="home-btn" onClick={onHome} aria-label="Go home">
         <span className="home-btn-label">Home</span>

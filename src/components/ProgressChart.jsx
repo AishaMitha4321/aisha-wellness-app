@@ -4,34 +4,17 @@
  * Series 1 (teal)  — Raw Score %  (correct / total * 100)
  * Series 2 (navy)  — Memory Score % (correct repeats / total repeats * 100)
  *
- * If < 3 real sessions, prefills with example data so the chart always looks
- * meaningful on first play.
+ * Only real played sessions are plotted — the chart starts empty.
  */
 
-// Example history used when the user has played fewer than 3 sessions.
-// Two parallel arrays: rawPct and memPct (null = no repeat questions that session).
-const EXAMPLE_RAW = [45, 52, 60, 55, 68, 72]
-const EXAMPLE_MEM = [null, 50, 58, 70, 65, 78]
-
 function buildChartData(sessions) {
-  const toReal = (s) => ({
+  return sessions.map((s) => ({
     label:  formatDate(s.date),
     rawPct: Math.round((s.score / s.total) * 100),
     memPct: s.memoryTotal > 0
       ? Math.round((s.memoryScore / s.memoryTotal) * 100)
       : null,
-    isReal: true,
-  })
-
-  if (sessions.length >= 3) return sessions.map(toReal)
-
-  const example = EXAMPLE_RAW.map((rawPct, i) => ({
-    label:  `Sess. ${i + 1}`,
-    rawPct,
-    memPct: EXAMPLE_MEM[i],
-    isReal: false,
   }))
-  return [...example, ...sessions.map(toReal)]
 }
 
 function formatDate(iso) {
@@ -107,7 +90,7 @@ export default function ProgressChart({ sessions }) {
       {series1.map((p, i) => (
         <circle key={i}
           cx={p.x} cy={p.y} r="3"
-          fill={data[i].isReal ? '#A8C4B8' : '#C5D5E8'}
+          fill="#A8C4B8"
           stroke="white" strokeWidth="1"
         />
       ))}
@@ -117,7 +100,7 @@ export default function ProgressChart({ sessions }) {
         p ? (
           <circle key={i}
             cx={p.x} cy={p.y} r="3"
-            fill={data[i].isReal ? '#6B7DB3' : '#B0BBDB'}
+            fill="#6B7DB3"
             stroke="white" strokeWidth="1"
           />
         ) : null
@@ -129,17 +112,21 @@ export default function ProgressChart({ sessions }) {
           <text key={i}
             x={getX(i)} y={padT + cH + 14}
             textAnchor="middle" fontSize="8"
-            fill={d.isReal ? '#5A6A72' : '#9BA8B0'}
+            fill="#5A6A72"
           >
             {d.label}
           </text>
         ) : null
       )}
 
-      {/* Example data note */}
-      {sessions.length < 3 && (
-        <text x={padL} y={padT - 8} fontSize="8" fill="#bbb" fontStyle="italic">
-          Example history — play more to see real trends
+      {/* Empty state — nothing played yet */}
+      {n === 0 && (
+        <text
+          x={padL + cW / 2} y={padT + cH / 2}
+          textAnchor="middle" dominantBaseline="middle"
+          fontSize="10" fill="#9BA8B0"
+        >
+          Play a round to start your progress chart
         </text>
       )}
     </svg>

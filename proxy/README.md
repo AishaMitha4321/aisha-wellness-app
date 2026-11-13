@@ -1,14 +1,18 @@
 # Aisha API proxy (Cloudflare Worker)
 
 A tiny Cloudflare Worker that the deployed Aisha frontend talks to. It
-holds all third-party API keys as server-side secrets so they never enter
-the browser bundle.
+holds the OpenAI API key as a server-side secret so it never enters the
+browser bundle.
 
 Routes:
 - `POST /v1/chat/completions` → forwards to OpenAI (chat, vision, question
   generation).
-- `POST /tts` → forwards to Baseten's Orpheus TTS deployment, wraps the
-  raw PCM stream in a WAV header, returns `audio/wav`.
+
+> Text-to-speech now runs 100% in the browser via
+> [`kokoro-js`](https://npmjs.com/package/kokoro-js) (Kokoro-82M on
+> WebGPU/WASM), so the previous `/tts` → Baseten route was removed. If you
+> still have an Orpheus deployment on Baseten, take it down to stop
+> billing.
 
 ## One-time deploy steps
 
@@ -46,26 +50,6 @@ When it prompts, paste the key from your `.env.local` (the
 `sk-proj-…` value). The secret is encrypted at rest and never appears in
 logs or the dashboard.
 
-### 4b. (Optional) Set up Orpheus TTS via Baseten
-
-Skip this if you don't need the natural-sounding read-aloud feature — the
-SpeakerButton will fall back to the browser's built-in voice.
-
-1. Sign up at https://baseten.co (free tier requires a card)
-2. Open https://www.baseten.co/library/orpheus-tts/ → click **Deploy**
-3. Once it's deployed, Baseten shows a model URL like
-   `https://model-abc123.api.baseten.co/environments/production/predict`
-4. In the Baseten dashboard → **API keys** → create a new key
-5. Store both as Worker secrets:
-
-```bash
-npx wrangler secret put BASETEN_MODEL_URL   # paste the model URL
-npx wrangler secret put BASETEN_API_KEY     # paste the API key
-```
-
-Without these the `/tts` route returns 500 and the frontend falls back
-to the browser's voice — nothing breaks.
-
 ### 5. Deploy
 
 ```bash
@@ -78,8 +62,8 @@ Wrangler prints a URL like:
 https://aisha-wellness-proxy.<your-subdomain>.workers.dev
 ```
 
-**Send this URL back to me.** I'll add it to `.env.production` so the
-GitHub Pages build picks it up automatically.
+That URL is already set in `.env.production` at the repo root, so the
+GitHub Pages build wires it up automatically on the next push.
 
 ### 6. Set a hard OpenAI spend cap
 
@@ -95,8 +79,19 @@ check, the bill can't exceed this.
 | `npx wrangler deploy` | Redeploys after editing `src/index.js` |
 | `npx wrangler tail` | Streams live request logs |
 | `npx wrangler secret put OPENAI_API_KEY` | Rotates the stored OpenAI key |
-| `npx wrangler secret put BASETEN_API_KEY` | Rotates the stored Baseten key |
 | `npx wrangler secret list` | Lists which secrets are set (without revealing them) |
+
+### If you still have leftover Baseten / Orpheus secrets
+
+Clean them up so the worker's env is tidy:
+
+```bash
+npx wrangler secret delete BASETEN_API_KEY
+npx wrangler secret delete BASETEN_MODEL_URL
+```
+
+Then shut down the Orpheus deployment on the Baseten dashboard to stop
+GPU-second billing.
 
 ## How the protection works
 

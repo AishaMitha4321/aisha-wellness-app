@@ -45,7 +45,10 @@ export default function SetupScreen({
   }
 
   return (
-    <div className="screen">
+    <div
+      className="screen"
+      data-narration="How many questions would you like to answer? 5, 10, 15, or enter below."
+    >
       <button className="btn-back" onClick={onBack} aria-label="Back">
         <BackIcon />
       </button>

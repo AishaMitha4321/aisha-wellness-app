@@ -39,8 +39,23 @@ export function validatePassword(password) {
   return null
 }
 
-function usernameToEmail(username) {
+export function usernameToEmail(username) {
   return `${normaliseUsername(username)}@${EMAIL_DOMAIN}`
+}
+
+/**
+ * 'patient' | 'caregiver'. Stored in Supabase user_metadata at signup, so the
+ * existing handle_new_user trigger (which only reads `username`) is untouched.
+ * Accounts created before caregivers existed have no role — they're patients.
+ */
+export function roleFromSession(session) {
+  return session?.user?.user_metadata?.role === 'caregiver' ? 'caregiver' : 'patient'
+}
+
+function wrongRoleError(actual) {
+  return actual === 'caregiver'
+    ? 'That’s a caregiver account. Use the “Log in as caregiver” link instead.'
+    : 'That’s a patient account. Use the normal login instead.'
 }
 
 function notConfiguredError() {
@@ -55,7 +70,7 @@ function notConfiguredError() {
  * constraint on profiles.username causes the trigger to fail, which rolls
  * back the whole transaction so no orphan auth user is left behind.
  */
-export async function signUpWithUsername(username, password) {
+export async function signUpWithUsername(username, password, role = 'patient') {
   if (!supabaseConfigured) return notConfiguredError()
   const uname = normaliseUsername(username)
   const uErr  = validateUsername(uname); if (uErr) return { ok: false, error: uErr }
@@ -64,14 +79,14 @@ export async function signUpWithUsername(username, password) {
   const { data, error } = await supabase.auth.signUp({
     email:    usernameToEmail(uname),
     password,
-    options:  { data: { username: uname } },   // read by the DB trigger
+    options:  { data: { username: uname, role } },   // username is read by the DB trigger
   })
   if (error) return { ok: false, error: friendlyAuthError(error, uname) }
   return { ok: true, session: data.session }
 }
 
 // ── Sign in ────────────────────────────────────────────────────────────
-export async function signInWithUsername(username, password) {
+export async function signInWithUsername(username, password, expectedRole = 'patient') {
   if (!supabaseConfigured) return notConfiguredError()
   const uname = normaliseUsername(username)
   const uErr  = validateUsername(uname); if (uErr) return { ok: false, error: uErr }
@@ -82,6 +97,14 @@ export async function signInWithUsername(username, password) {
     password,
   })
   if (error) return { ok: false, error: friendlyAuthError(error, uname) }
+
+  // Right password, wrong door — sign back out so the app never lands a
+  // caregiver in the patient app or vice versa.
+  const actualRole = roleFromSession(data.session)
+  if (actualRole !== expectedRole) {
+    await supabase.auth.signOut()
+    return { ok: false, error: wrongRoleError(actualRole) }
+  }
   return { ok: true, session: data.session }
 }
 
@@ -109,6 +132,19 @@ export function onAuthChange(callback) {
 }
 
 // ── Profile ────────────────────────────────────────────────────────────
+/**
+ * The username as known from the session alone — the metadata written at
+ * signup, else the local part of the synthetic email. Always available while
+ * signed in, so screens can show a username without waiting on (or depending
+ * on) the profiles row.
+ */
+export function usernameFromSession(session) {
+  const meta = session?.user?.user_metadata?.username
+  if (meta) return normaliseUsername(meta)
+  const local = String(session?.user?.email || '').split('@')[0]
+  return normaliseUsername(local)
+}
+
 export async function fetchProfile() {
   const session = await getSession()
   if (!session) return null
@@ -117,11 +153,13 @@ export async function fetchProfile() {
     .select('id, username, created_at')
     .eq('id', session.user.id)
     .single()
-  if (error) {
-    console.warn('Profile fetch failed:', error.message)
-    return null
-  }
-  return data
+  if (error) console.warn('Profile fetch failed:', error.message)
+
+  // The profiles row can be unreadable (missing row, RLS) — fall back to the
+  // session so the username still displays.
+  const fallback = usernameFromSession(session)
+  if (!data) return fallback ? { id: session.user.id, username: fallback } : null
+  return { ...data, username: data.username || fallback }
 }
 
 // ── Change username ────────────────────────────────────────────────────

@@ -1094,6 +1094,10 @@ body {
   transition: all var(--ease);
 }
 .yn-btn:hover { background: var(--navy); color: white; }
+.yn-btn--yes { background: var(--green); border-color: var(--green); color: white; }
+.yn-btn--yes:hover { background: var(--green-dark); border-color: var(--green-dark); }
+.yn-btn--no { border-color: var(--wrong); color: var(--wrong); }
+.yn-btn--no:hover { background: var(--wrong); color: white; }
 
 /* ═══════════════════════════════════════════════════════════
    GRAPH SCREEN
@@ -1312,6 +1316,22 @@ body {
   transition: width 0.4s ease;
 }
 
+.sleep-row-quality-slot {
+  width: 42px;
+  flex-shrink: 0;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.sleep-row-quality {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.3px;
+  padding: 3px 7px;
+  border-radius: 6px;
+  line-height: 1;
+}
+
 .sleep-row-value {
   font-size: 13px;
   font-weight: 800;
@@ -1341,6 +1361,34 @@ body {
 .sleep-add-btn:active {
   background: var(--text);
   color: white;
+}
+
+/* Home button on the sleep tracker — sized to match the buttons above it */
+.sleep-screen .home-btn {
+  width: 100%;
+  flex-direction: row;
+  justify-content: center;
+  gap: 8px;
+  padding: 17px;
+}
+.sleep-screen .home-btn .home-btn-label { font-size: 16px; }
+.sleep-screen .home-btn svg { width: 22px; height: 22px; }
+
+/* Caregiver: patient list rows */
+.caregiver-screen { padding-top: 68px; }
+.patient-open-btn {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  font-family: inherit;
+  text-align: left;
+  min-width: 0;
 }
 
 /* Monthly average summary card */
@@ -1673,6 +1721,14 @@ body {
   background: #FDFCFB;
   border-radius: var(--radius);
   box-shadow: 0 1px 4px rgba(0,0,0,0.06);
+}
+
+/* Purple diamond beside entries a caregiver logged for the patient */
+.log-caregiver-badge {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  line-height: 1;
 }
 
 .diet-meal-time {

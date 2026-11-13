@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { signUpWithUsername, validateUsername, validatePassword, normaliseUsername } from '../utils/auth'
 import MicButton from './MicButton'
 
-export default function SignupScreen({ onSignedIn, onGoToLogin }) {
+export default function SignupScreen({ onSignedIn, onGoToLogin, mode = 'patient' }) {
+  const isCaregiver = mode === 'caregiver'
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [confirm,  setConfirm]  = useState('')
@@ -24,7 +25,7 @@ export default function SignupScreen({ onSignedIn, onGoToLogin }) {
     if (localErr) { setError(localErr); return }
     setError('')
     setLoading(true)
-    const res = await signUpWithUsername(username, password)
+    const res = await signUpWithUsername(username, password, mode)
     setLoading(false)
     if (!res.ok) { setError(res.error); return }
     onSignedIn?.(res.session)
@@ -38,8 +39,14 @@ export default function SignupScreen({ onSignedIn, onGoToLogin }) {
 
   return (
     <div className="screen auth-screen">
-      <h1 className="auth-heading">Create your account</h1>
-      <p className="auth-sub">Pick a username and password just for you.</p>
+      <h1 className="auth-heading">
+        {isCaregiver ? 'Create a caregiver account' : 'Create your account'}
+      </h1>
+      <p className="auth-sub">
+        {isCaregiver
+          ? 'Pick a username and password for yourself — you’ll add the people you care for next.'
+          : 'Pick a username and password just for you.'}
+      </p>
 
       <form className="auth-form" onSubmit={handleSubmit}>
         <label className="auth-field">

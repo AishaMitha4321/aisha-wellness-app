@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { initBank, selectForSession, recordAttempt, ensureUnseen } from './utils/questionBank'
 import { supabaseConfigured } from './utils/supabase'
-import { getSession, onAuthChange, fetchProfile } from './utils/auth'
+import { getSession, onAuthChange, fetchProfile, usernameFromSession, roleFromSession } from './utils/auth'
 import {
   fetchSleepLogs, upsertSleepLog, deleteSleepLog,
   fetchDietLogs,  insertDietLog, updateDietLog, deleteDietLog,
@@ -19,10 +19,13 @@ import DietAnalysisScreen from './components/DietAnalysisScreen'
 import DietRecsScreen from './components/DietRecsScreen'
 import DietHistoryScreen from './components/DietHistoryScreen'
 import SleepHistoryScreen from './components/SleepHistoryScreen'
+import MemoryHistoryScreen from './components/MemoryHistoryScreen'
 import SpeakerButton from './components/SpeakerButton'
 import LoginScreen from './components/LoginScreen'
 import SignupScreen from './components/SignupScreen'
 import ProfileScreen from './components/ProfileScreen'
+import CaregiverHomeScreen from './components/CaregiverHomeScreen'
+import PatientHomeScreen from './components/PatientHomeScreen'
 
 // The bank tops itself up on demand, so this is just a UI sanity cap.
 const MAX_QUESTIONS = 30
@@ -63,6 +66,13 @@ export default function App() {
   const [authLoading, setAuthLoading] = useState(true)
   const [profile,     setProfile]     = useState(null)
 
+  // Caregiver mode: the patient currently open, as { id, username }. Null means
+  // the caregiver is on their patient list (or the user is a patient themselves).
+  const [activePatient, setActivePatient] = useState(null)
+  const isCaregiver = session ? roleFromSession(session) === 'caregiver' : false
+  // Whose data every fetch and write applies to.
+  const targetUserId = activePatient?.id ?? session?.user?.id ?? null
+
   // Bootstrap: check current session on mount, then subscribe to changes.
   useEffect(() => {
     let unsubscribe = () => {}
@@ -74,6 +84,7 @@ export default function App() {
         setSession(newSession)
         if (!newSession) {
           setProfile(null)
+          setActivePatient(null)
           setSleepLogs([]); setDietLogs([]); setSessionHistory([])
           setScreen('login')
         }
@@ -88,14 +99,16 @@ export default function App() {
   const [dietLogs,       setDietLogs]       = useState([])
   const [dataLoading,    setDataLoading]    = useState(false)
 
-  // When a session appears (login / signup / refresh), pull the user's data.
-  const loadUserData = useCallback(async () => {
+  // Pull the data for whoever is being viewed: the signed-in patient, or the
+  // patient a caregiver has open.
+  const loadUserData = useCallback(async (userId) => {
+    if (!userId) return
     setDataLoading(true)
     const [p, sleep, diet, sessions] = await Promise.all([
       fetchProfile(),
-      fetchSleepLogs(),
-      fetchDietLogs(),
-      fetchMemorySessions(),
+      fetchSleepLogs(userId),
+      fetchDietLogs(userId),
+      fetchMemorySessions(userId),
     ])
     setProfile(p)
     setSleepLogs(sleep)
@@ -105,8 +118,9 @@ export default function App() {
   }, [])
 
   useEffect(() => {
-    if (session) loadUserData()
-  }, [session, loadUserData])
+    // A caregiver with no patient open has nothing to load.
+    if (session && !(isCaregiver && !activePatient)) loadUserData(targetUserId)
+  }, [session, isCaregiver, activePatient, targetUserId, loadUserData])
 
   // ─── Sleep logs — optimistic + Supabase upsert ──────────────────────────
   async function handleSleepLogsChange(newLogs) {
@@ -120,7 +134,7 @@ export default function App() {
     })
     setSleepLogs(newLogs)
     if (changed) {
-      const res = await upsertSleepLog(changed)
+      const res = await upsertSleepLog(changed, targetUserId)
       if (!res.ok) console.warn('Sleep save failed:', res.error)
     }
   }
@@ -136,10 +150,10 @@ export default function App() {
   async function handleDeleteSleep(date) {
     const prev = sleepLogs
     setSleepLogs(prev.filter((l) => l.date !== date))
-    const res = await deleteSleepLog(date)
+    const res = await deleteSleepLog(date, targetUserId)
     if (!res.ok) {
       console.warn('Sleep delete failed:', res.error)
-      const fresh = await fetchSleepLogs()
+      const fresh = await fetchSleepLogs(targetUserId)
       setSleepLogs(fresh)
     }
   }
@@ -170,7 +184,7 @@ export default function App() {
     const res = await deleteDietLog(id)
     if (!res.ok) {
       console.warn('Diet delete failed:', res.error)
-      const fresh = await fetchDietLogs()
+      const fresh = await fetchDietLogs(targetUserId)
       setDietLogs(fresh)
     }
   }
@@ -212,7 +226,7 @@ export default function App() {
       mindAligned: analysisResult.mindAligned,
       mindNote:    analysisResult.mindNote,
     }
-    const res = await insertDietLog(log)
+    const res = await insertDietLog(log, targetUserId)
     if (res.ok) {
       setDietLogs((prev) => [...prev, res.log])
     } else {
@@ -247,7 +261,7 @@ export default function App() {
   const [answers,       setAnswers]       = useState([])
 
   function handleSelectFeature(feat) {
-    if (feat === 'memory') setScreen('setup')
+    if (feat === 'memory') setScreen(isCaregiver ? 'graph' : 'setup')
     else if (feat === 'sleep') setScreen('sleep')
     else if (feat === 'diet') setScreen('diet')
     else setScreen('coming-soon-' + feat)
@@ -334,28 +348,69 @@ export default function App() {
         </div>
       )
     }
+    const authScreen = () => {
+      switch (screen) {
+        case 'signup':
+          return (
+            <SignupScreen
+              onSignedIn={() => setScreen('home')}
+              onGoToLogin={() => setScreen('login')}
+            />
+          )
+        case 'caregiver-signup':
+          return (
+            <SignupScreen
+              mode="caregiver"
+              onSignedIn={() => setScreen('home')}
+              onGoToLogin={() => setScreen('caregiver-login')}
+            />
+          )
+        case 'caregiver-login':
+          return (
+            <LoginScreen
+              mode="caregiver"
+              onSignedIn={() => setScreen('home')}
+              onGoToSignup={() => setScreen('caregiver-signup')}
+              onSwitchMode={() => setScreen('login')}
+            />
+          )
+        default:
+          return (
+            <LoginScreen
+              onSignedIn={() => setScreen('home')}
+              onGoToSignup={() => setScreen('signup')}
+              onSwitchMode={() => setScreen('caregiver-login')}
+            />
+          )
+      }
+    }
     return (
       <div className="app-shell" style={{ '--font-scale': fontScale }}>
-        {screen === 'signup' ? (
-          <SignupScreen
-            onSignedIn={() => setScreen('home')}
-            onGoToLogin={() => setScreen('login')}
-          />
-        ) : (
-          <LoginScreen
-            onSignedIn={() => setScreen('home')}
-            onGoToSignup={() => setScreen('signup')}
-          />
-        )}
+        {authScreen()}
       </div>
     )
   }
 
-  // 3) Signed in — the full app.
+  // 3) Caregiver with no patient open — their patient list only.
+  if (isCaregiver && !activePatient) {
+    return (
+      <div className="app-shell" style={{ '--font-scale': fontScale }}>
+        <div className="app-toolbar">
+          <SpeakerButton />
+        </div>
+        <CaregiverHomeScreen
+          onOpenPatient={(p) => { setActivePatient(p); setScreen('home') }}
+          onSignedOut={() => setScreen('login')}
+        />
+      </div>
+    )
+  }
+
+  // 4) Signed in — the full app (a patient's own, or a caregiver viewing one).
   return (
     <div className="app-shell" style={{ '--font-scale': fontScale }}>
       {/* Left toolbar: profile (home only) */}
-      {screen === 'home' && (
+      {screen === 'home' && !isCaregiver && (
         <div className="app-toolbar app-toolbar--left">
           <button
             type="button"
@@ -392,18 +447,25 @@ export default function App() {
         <SpeakerButton />
       </div>
 
-      {screen === 'home' && (
+      {screen === 'home' && (isCaregiver ? (
+        <PatientHomeScreen
+          patientName={activePatient.username}
+          onSelect={handleSelectFeature}
+          onBackToPatients={() => { setActivePatient(null); setScreen('home') }}
+        />
+      ) : (
         <HomeScreen
+          username={profile?.username || usernameFromSession(session)}
           onSelect={handleSelectFeature}
           sessions={sessionHistory}
           sleepLogs={sleepLogs}
           dietLogs={dietLogs}
         />
-      )}
+      ))}
 
       {screen === 'profile' && (
         <ProfileScreen
-          username={profile?.username || ''}
+          username={profile?.username || usernameFromSession(session)}
           onProfileChange={(newUsername) => setProfile((p) => ({ ...p, username: newUsername }))}
           onSignedOut={() => setScreen('login')}
           onHome={() => setScreen('home')}
@@ -448,7 +510,19 @@ export default function App() {
       )}
 
       {screen === 'graph' && (
-        <GraphScreen sessions={sessionHistory} onHome={() => setScreen('home')} />
+        <GraphScreen
+          sessions={sessionHistory}
+          onHome={() => setScreen('home')}
+          onViewHistory={isCaregiver ? () => setScreen('memory-history') : undefined}
+          showEncouragement={!isCaregiver}
+        />
+      )}
+
+      {screen === 'memory-history' && (
+        <MemoryHistoryScreen
+          sessions={sessionHistory}
+          onBack={() => setScreen('graph')}
+        />
       )}
 
       {screen === 'sleep' && (
@@ -466,6 +540,7 @@ export default function App() {
       {screen === 'sleep-history' && (
         <SleepHistoryScreen
           logs={sleepLogs}
+          days={isCaregiver ? 30 : 7}
           onEdit={handleEditSleep}
           onDelete={handleDeleteSleep}
           onBack={() => setScreen('sleep')}
@@ -485,6 +560,7 @@ export default function App() {
       {screen === 'diet-history' && (
         <DietHistoryScreen
           logs={dietLogs}
+          days={isCaregiver ? 30 : 7}
           onEdit={handleEditMeal}
           onDelete={handleDeleteMeal}
           onBack={() => setScreen('diet')}
@@ -513,6 +589,7 @@ export default function App() {
         <DietAnalysisScreen
           imageDataUrl={pendingMealImage}
           description={pendingMealDesc}
+          logs={dietLogs.filter((l) => l.id !== editingMealId)}
           onSave={handleSaveMeal}
           onDiscard={handleDiscardMeal}
         />

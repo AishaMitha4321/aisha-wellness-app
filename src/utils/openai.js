@@ -96,8 +96,8 @@ Return ONLY valid JSON — no markdown, no prose — matching this exact schema:
 Rules:
 - mealLabel: short name e.g. "Grilled salmon with salad"
 - highlight: what the meal is highest in, e.g. "high in protein and omega-3"
-- mindAligned: true if the meal fits MIND diet principles (vegetables, berries, fish, poultry, nuts, olive oil, whole grains; low in red meat, butter, pastries, fried food)
-- mindNote: one sentence about MIND diet alignment or gap
+- mindAligned: true if the meal includes at least one MIND-friendly food (vegetables, leafy greens, berries or other fruit, whole grains or oats, fish, poultry, beans or legumes, nuts, olive oil) AND is not built mainly around a MIND-limit food (red meat, butter, cheese, pastries or sweets, fried or fast food). A meal does NOT need every food group to be aligned. Examples: oats with fruit → true; beef lasagna → false.
+- mindNote: one sentence. If aligned, name what fits the MIND diet (do not criticise missing food groups). If not aligned, name the MIND-limit food.
 - macros: estimated percentage of plate for each food group, ALL FOUR must sum to exactly 100
   - fruitsVeg: fruits, vegetables, leafy greens, berries
   - protein: fish, seafood, poultry, eggs, legumes, meat
@@ -158,13 +158,17 @@ const QUESTION_GEN_SYSTEM = `You generate short memory-quiz questions for older 
 
 DIFFICULTY: very easy to easy. Questions should feel accessible and fun, not academic. Prefer familiar topics over obscure trivia.
 
-PREFERRED QUESTION TYPES:
-- Simple number sequences with a consistent step, e.g. "What number comes next: 5, 10, 15, 20, ___?"
+MIX: about 75% simple general knowledge and about 25% maths.
+
+GENERAL KNOWLEDGE (about 75%):
 - Fun facts about New Zealand: kiwi, Wellington, Auckland, Aotearoa, All Blacks, Māori culture
 - Pop culture from the 1960s–1990s: The Beatles, Elvis, ABBA, Queen, Whitney Houston, iconic films, the moon landing, famous sporting events
-- Simple arithmetic with small numbers, e.g. "What is 8 + 5?"
 - Common-knowledge / CAPTCHA-style questions: colours, days, months, seasons, opposites, number of legs, common animals
 - Simple geography: capital cities, oceans, continents
+
+MATHS (about 25%):
+- Simple arithmetic with small numbers, e.g. "What is 8 + 5?"
+- Simple number sequences with a consistent step, e.g. "What number comes next: 5, 10, 15, 20, ___?"
 
 Each question MUST have:
 - A short question under 90 chars.
@@ -172,7 +176,7 @@ Each question MUST have:
 - A "category" from this exact list: "Recall", "Pattern", "Arithmetic", "Vocabulary", "Geography", "Pop Culture".
 
 AVOID: advanced vocabulary, obscure trivia, higher math, scientific jargon, current events after 2000.
-VARIETY: spread the questions across multiple categories.
+VARIETY: spread the general-knowledge questions across multiple categories.
 
 Return ONLY valid JSON, no markdown, matching this shape:
 {"questions":[{"question":"...","answer":["..."],"category":"Recall"}]}`
