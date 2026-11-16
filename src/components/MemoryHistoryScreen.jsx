@@ -1,7 +1,7 @@
 import { useMemo } from 'react'
 
 // Caregiver-only, read-only list of every memory game the patient has played.
-export default function MemoryHistoryScreen({ sessions, onBack }) {
+export default function MemoryHistoryScreen({ sessions, onViewInsights, onBack }) {
   // Grouped by day, newest first.
   const grouped = useMemo(() => groupByDay(sessions), [sessions])
   const isEmpty = grouped.length === 0
@@ -24,7 +24,7 @@ export default function MemoryHistoryScreen({ sessions, onBack }) {
           <p className="diet-history-day">{dayLabel}</p>
           <div className="diet-meals-list">
             {games.map((s, i) => (
-              <div key={`${s.date}-${i}`} className="diet-meal-row">
+              <div key={`${s.date}-${i}`} className="diet-meal-row memory-history-row">
                 <span className="diet-meal-time">{formatTime(s.date)}</span>
                 <span className="diet-meal-label">
                   Score {s.score}/{s.total} · {s.total} question{s.total === 1 ? '' : 's'}
@@ -32,6 +32,13 @@ export default function MemoryHistoryScreen({ sessions, onBack }) {
                 <span className="diet-mind-badge diet-mind-badge--yes">
                   Memory {s.memoryTotal > 0 ? `${s.memoryScore}/${s.memoryTotal}` : '—'}
                 </span>
+                <button
+                  type="button"
+                  className="memory-insights-btn"
+                  onClick={() => onViewInsights(s)}
+                >
+                  View insights
+                </button>
               </div>
             ))}
           </div>

@@ -20,6 +20,7 @@ import DietRecsScreen from './components/DietRecsScreen'
 import DietHistoryScreen from './components/DietHistoryScreen'
 import SleepHistoryScreen from './components/SleepHistoryScreen'
 import MemoryHistoryScreen from './components/MemoryHistoryScreen'
+import MemoryInsightsScreen from './components/MemoryInsightsScreen'
 import SpeakerButton from './components/SpeakerButton'
 import LoginScreen from './components/LoginScreen'
 import SignupScreen from './components/SignupScreen'
@@ -141,6 +142,9 @@ export default function App() {
 
   // When set, SleepScreen jumps straight into enter-hours mode for this date.
   const [editingSleepLog, setEditingSleepLog] = useState(null)
+
+  // Caregiver: the past memory game whose insights page is open.
+  const [insightsSession, setInsightsSession] = useState(null)
 
   function handleEditSleep(log) {
     setEditingSleepLog({ date: log.date, quality: log.quality })
@@ -521,7 +525,17 @@ export default function App() {
       {screen === 'memory-history' && (
         <MemoryHistoryScreen
           sessions={sessionHistory}
+          onViewInsights={(s) => { setInsightsSession(s); setScreen('memory-insights') }}
           onBack={() => setScreen('graph')}
+        />
+      )}
+
+      {screen === 'memory-insights' && insightsSession && (
+        <MemoryInsightsScreen
+          session={insightsSession}
+          sleepLogs={sleepLogs}
+          dietLogs={dietLogs}
+          onBack={() => { setInsightsSession(null); setScreen('memory-history') }}
         />
       )}
 

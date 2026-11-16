@@ -1784,6 +1784,45 @@ body {
   margin-bottom: 6px;
 }
 
+/* Memory history: per-game "View insights" button wraps onto its own line */
+.memory-history-row { flex-wrap: wrap; }
+.memory-insights-btn {
+  flex-basis: 100%;
+  min-height: 44px;
+  background: var(--green-faint);
+  color: var(--green);
+  border: none;
+  border-radius: var(--radius);
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all var(--ease);
+}
+.memory-insights-btn:hover { background: var(--green); color: white; }
+
+/* Memory insights: bold scores, then per-day sleep + meals */
+.insights-scores {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 16px;
+  text-align: center;
+}
+.insights-score { font-size: 20px; color: var(--text); }
+.insights-section-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-light);
+  margin: 6px 0 4px;
+}
+.insights-empty {
+  font-size: 13px;
+  color: var(--text-light);
+  font-style: italic;
+  padding: 4px 2px;
+}
+
 .diet-meal-icon-btn {
   background: transparent;
   border: none;
