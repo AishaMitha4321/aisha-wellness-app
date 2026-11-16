@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react'
 import CaregiverBadge from './CaregiverBadge'
+import { localDateKey } from '../utils/date'
 
 const MONTHS_SHORT = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec']
 const DAYS_SHORT   = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun']
@@ -91,7 +92,7 @@ function getChartData(logs, tab) {
     return DAYS_SHORT.map((label, i) => {
       const d       = new Date(startOfWeek)
       d.setDate(startOfWeek.getDate() + i)
-      const dateStr = d.toISOString().slice(0, 10)
+      const dateStr = localDateKey(d)
       const log     = logs.find(l => l.date === dateStr)
       return {
         label,
@@ -103,7 +104,7 @@ function getChartData(logs, tab) {
   }
 
   // Day — today only
-  const todayStr = now.toISOString().slice(0, 10)
+  const todayStr = localDateKey(now)
   const todayLog = logs.find(l => l.date === todayStr)
   const todayLabel = now.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })
   return [{
@@ -183,7 +184,7 @@ export default function SleepScreen({
   const [tab,          setTab]          = useState('Year')
   const [subScreen,    setSubScreen]    = useState(editing ? 'enter-hours' : 'main')
   const [selectedDate, setSelectedDate] = useState(() =>
-    editing ? initialEditLog.date : new Date().toISOString().slice(0, 10)
+    editing ? initialEditLog.date : localDateKey()
   )
   const [bedTime,      setBedTime]      = useState('')
   const [wakeTime,     setWakeTime]     = useState('')
@@ -477,7 +478,7 @@ const DOW_LABELS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su']
 
 function InlineCalendar({ value, onChange }) {
   const today = new Date()
-  const todayStr = today.toISOString().slice(0, 10)
+  const todayStr = localDateKey(today)
 
   const initDate = value ? new Date(value + 'T12:00:00') : today
   const [viewYear,  setViewYear]  = useState(initDate.getFullYear())

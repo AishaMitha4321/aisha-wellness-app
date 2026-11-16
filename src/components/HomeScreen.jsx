@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react'
 import { chatWithAisha } from '../utils/openai'
 import MicButton from './MicButton'
+import { localDateKey } from '../utils/date'
 
 // Exported so the caregiver's patient view shows the same three cards.
 export const FEATURES = [
@@ -237,7 +238,7 @@ function getDietSummary(dietLogs) {
   if (!dietLogs || dietLogs.length === 0) {
     return 'Log your diet to get personalised MIND diet recommendations.'
   }
-  const today = new Date().toISOString().slice(0, 10)
+  const today = localDateKey()
   const todayCount = dietLogs.filter((l) => l.date === today).length
   if (todayCount > 0) {
     return `You've logged ${todayCount} meal${todayCount > 1 ? 's' : ''} today. Tap Diet to see your breakdown.`

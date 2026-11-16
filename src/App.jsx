@@ -27,6 +27,7 @@ import SignupScreen from './components/SignupScreen'
 import ProfileScreen from './components/ProfileScreen'
 import CaregiverHomeScreen from './components/CaregiverHomeScreen'
 import PatientHomeScreen from './components/PatientHomeScreen'
+import { localDateKey } from './utils/date'
 
 // The bank tops itself up on demand, so this is just a UI sanity cap.
 const MAX_QUESTIONS = 30
@@ -222,7 +223,7 @@ export default function App() {
 
     // ── Create path: insert a new log
     const log = {
-      date:        now.toISOString().slice(0, 10),
+      date:        localDateKey(now),
       timestamp:   now.toISOString(),
       description: pendingMealDesc,
       mealLabel:   analysisResult.mealLabel,

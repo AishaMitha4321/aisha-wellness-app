@@ -237,22 +237,18 @@ export async function ensureUnseen(neededUnseen) {
   const stmt = db.prepare(
     'INSERT OR IGNORE INTO questions (question, answer, category, source) VALUES (?, ?, ?, ?)'
   )
-  let inserted = 0
+  // Count by table size so UNIQUE conflicts (duplicates) aren't included.
+  const before = totalQuestions()
   for (const q of gen.questions) {
-    const r = stmt.run([
+    stmt.run([
       q.question,
       JSON.stringify(q.answer),
       q.category || 'Recall',
       'llm',
     ])
-    // sql.js Statement.run returns void; count attempts instead via changes()
-    inserted++
-    void r
   }
   stmt.free()
-  // Actual insert count (excludes UNIQUE conflicts)
-  const changesRow = db.exec('SELECT changes()')
-  const actual = changesRow[0]?.values?.[0]?.[0] ?? inserted
+  const actual = totalQuestions() - before
   _schedulePersist()
   return { ok: true, generated: actual }
 }

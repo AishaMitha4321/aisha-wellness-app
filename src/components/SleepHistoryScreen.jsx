@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { barColor, QUALITY_BADGE } from './SleepScreen'
 import CaregiverBadge from './CaregiverBadge'
+import { localDateKey } from '../utils/date'
 
 export default function SleepHistoryScreen({ logs, onEdit, onDelete, onBack, days = 7 }) {
   const [confirmingDate, setConfirmingDate] = useState(null)
@@ -117,8 +118,8 @@ function groupByDay(logs, days) {
   const now = new Date()
   const startOfDay = (d) => { const x = new Date(d); x.setHours(0, 0, 0, 0); return x }
   const cutoff = startOfDay(new Date(now.getTime() - (days - 1) * 24 * 60 * 60 * 1000))
-  const todayStr     = now.toISOString().slice(0, 10)
-  const yesterdayStr = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+  const todayStr     = localDateKey(now)
+  const yesterdayStr = localDateKey(new Date(now.getTime() - 24 * 60 * 60 * 1000))
 
   const recent = logs.filter((l) => {
     const d = new Date(l.date + 'T12:00:00')

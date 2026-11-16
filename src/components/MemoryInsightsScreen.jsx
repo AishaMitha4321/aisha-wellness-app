@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { barColor, QUALITY_BADGE } from './SleepScreen'
 import CaregiverBadge from './CaregiverBadge'
+import { localDateKey } from '../utils/date'
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
@@ -81,10 +82,10 @@ export default function MemoryInsightsScreen({ session, sleepLogs, dietLogs, onB
 
 // ─── Helpers ─────────────────────────────────────────────────
 
-// Sleep and diet logs store their date as a UTC `YYYY-MM-DD` string
-// (toISOString().slice(0, 10)), so the game's day is keyed the same way.
+// Sleep and diet logs are keyed by local `YYYY-MM-DD` date, so the game's day
+// is keyed the same way.
 function buildDays(session, sleepLogs, dietLogs) {
-  const gameDay = new Date(session.date).toISOString().slice(0, 10)
+  const gameDay = localDateKey(new Date(session.date))
   const base    = new Date(gameDay + 'T12:00:00Z').getTime()
   const labels  = ['Day of game', 'Day before', '2 days before']
 

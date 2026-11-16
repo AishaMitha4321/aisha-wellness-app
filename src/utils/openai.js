@@ -135,7 +135,7 @@ export async function analyseMealImage(imageDataUrl, description) {
     }
     const data = await res.json()
     const raw = data.choices?.[0]?.message?.content?.trim() ?? ''
-    const cleaned = raw.replace(/^```json\n?/, '').replace(/\n?```$/, '').trim()
+    const cleaned = raw.replace(/^```(?:json)?\n?/, '').replace(/\n?```$/, '').trim()
     const parsed = JSON.parse(cleaned)
     // Normalise macros to sum to 100
     const m = parsed.macros
@@ -223,7 +223,7 @@ export async function generateQuestions(n, recentQuestions = []) {
     const out = []
     for (const q of parsed.questions ?? []) {
       if (
-        typeof q.question === 'string' && q.question.trim() &&
+        q && typeof q.question === 'string' && q.question.trim() &&
         Array.isArray(q.answer) && q.answer.length > 0 &&
         q.answer.every(a => typeof a === 'string' && a.trim())
       ) {

@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import CaregiverBadge from './CaregiverBadge'
+import { localDateKey } from '../utils/date'
 
 export default function DietHistoryScreen({ logs, onEdit, onDelete, onBack, days = 7 }) {
   const [confirmingId, setConfirmingId] = useState(null)
@@ -112,8 +113,8 @@ function groupByDay(logs, days) {
   const now = new Date()
   const startOfDay = (d) => { const x = new Date(d); x.setHours(0,0,0,0); return x }
   const cutoff = startOfDay(new Date(now.getTime() - (days - 1) * 24 * 60 * 60 * 1000))
-  const todayStr     = now.toISOString().slice(0, 10)
-  const yesterdayStr = new Date(now.getTime() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10)
+  const todayStr     = localDateKey(now)
+  const yesterdayStr = localDateKey(new Date(now.getTime() - 24 * 60 * 60 * 1000))
 
   // Filter to the past `days` days.
   const recent = logs.filter((l) => {

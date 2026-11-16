@@ -28,7 +28,7 @@ tap targets, and high-contrast pastel palettes.
 - **IndexedDB** + **localStorage** for all persistence — there is no backend
   database. State lives on the device.
 - **Cloudflare Worker** (`proxy/`) as the API proxy in production.
-- Deployed to **Netlify** (https://lotus.netlify.app).
+- Deployed to **Netlify** (https://lotusnz.netlify.app).
 
 ### Commands
 
@@ -81,7 +81,7 @@ client bundle or the repo. CORS is restricted to an `ALLOWED_ORIGINS` list.
 
 ### Deployment
 
-- Hosted on **Netlify** at https://lotus.netlify.app. Netlify is connected to
+- Hosted on **Netlify** at https://lotusnz.netlify.app. Netlify is connected to
   the GitHub repo and deploys every push to `main`, using the build settings in
   [netlify.toml](netlify.toml).
 - The site is served from the domain root, so [vite.config.js](vite.config.js)

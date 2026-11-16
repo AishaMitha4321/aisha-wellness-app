@@ -96,7 +96,7 @@ GPU-second billing.
 ## How the protection works
 
 - **Origin allow-list** ([src/index.js](src/index.js)): rejects any request
-  whose `Origin` header isn't `https://lotus.netlify.app` or a localhost
+  whose `Origin` header isn't `https://lotusnz.netlify.app` or a localhost
   Vite dev server. A `curl` from a random script has no `Origin` and is
   blocked.
 - **Path allow-list**: only `/v1/chat/completions` is forwarded; other

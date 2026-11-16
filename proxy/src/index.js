@@ -11,6 +11,7 @@
  */
 
 const ALLOWED_ORIGINS = [
+  'https://lotusnz.netlify.app',
   'https://lotus.netlify.app',
   'http://localhost:5173',  // vite dev
   'http://localhost:4173',  // vite preview

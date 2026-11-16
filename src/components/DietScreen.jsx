@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import CaregiverBadge from './CaregiverBadge'
+import { localDateKey } from '../utils/date'
 
 const MIND_TARGETS = { fruitsVeg: 40, protein: 25, fibreCarbs: 25, fats: 10 }
 
@@ -20,7 +21,7 @@ const LABELS = {
 export default function DietScreen({ logs, onLogMeal, onSeeRecs, onViewHistory, onHome }) {
   const [view, setView] = useState('day')
 
-  const today = new Date().toISOString().slice(0, 10)
+  const today = localDateKey()
   const todayLogs = logs.filter((l) => l.date === today)
 
   const sevenDaysAgo = new Date()
@@ -145,6 +146,7 @@ function getMacroAverage(logs) {
 }
 
 function formatTime(iso) {
+  if (!iso) return ''
   return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
 }
 
