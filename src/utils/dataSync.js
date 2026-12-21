@@ -217,3 +217,58 @@ async function getSessionOrNull() {
   const { data } = await supabase.auth.getSession()
   return data.session ?? null
 }
+
+// ── Memory-game question progress ──────────────────────────────────────
+// Which questions the user has answered and whether they got them right
+// (table: question_progress, see supabase/account.sql). The local SQLite bank
+// is rebuilt from these rows on sign-in, so progress follows the account.
+
+/**
+ * Every progress row for the user, as { question, answer, category, attempts,
+ * lastCorrect, lastSeen }. Returns null on failure — callers must not treat a
+ * failed fetch as "no progress".
+ */
+export async function fetchQuestionProgress(userId) {
+  if (!supabaseConfigured || !userId) return null
+  const PAGE = 1000
+  const rows = []
+  for (let from = 0; ; from += PAGE) {
+    const { data, error } = await supabase
+      .from('question_progress')
+      .select('question, answer, category, attempts, last_correct, last_seen')
+      .eq('user_id', userId)
+      .order('question', { ascending: true })
+      .range(from, from + PAGE - 1)
+    if (error) { console.warn('fetchQuestionProgress:', error.message); return null }
+    rows.push(...(data ?? []))
+    if (!data || data.length < PAGE) break
+  }
+  return rows.map((r) => ({
+    question:    r.question,
+    answer:      r.answer,
+    category:    r.category,
+    attempts:    r.attempts,
+    lastCorrect: r.last_correct,
+    lastSeen:    r.last_seen,
+  }))
+}
+
+/** Insert-or-update progress rows (one after each answer; many on first sync). */
+export async function upsertQuestionProgress(rows, userId) {
+  if (!supabaseConfigured || !userId || rows.length === 0) return { ok: false, error: 'Not configured' }
+  const { error } = await supabase
+    .from('question_progress')
+    .upsert(
+      rows.map((r) => ({
+        user_id:      userId,
+        question:     r.question,
+        answer:       r.answer,
+        category:     r.category,
+        attempts:     r.attempts,
+        last_correct: r.lastCorrect,
+        last_seen:    r.lastSeen ?? new Date().toISOString(),
+      })),
+      { onConflict: 'user_id,question' },
+    )
+  return error ? { ok: false, error: error.message } : { ok: true }
+}

@@ -5,3 +5,9 @@ compatibility_date = "2025-01-01"
 # The OPENAI_API_KEY secret is set via:
 #   npx wrangler secret put OPENAI_API_KEY
 # (See README.md in this directory.)
+
+# Public values (same as the frontend's .env.production) — used to check that
+# a request comes from a signed-in user.
+[vars]
+SUPABASE_URL = "https://rhmcgvupkhrapkcildem.supabase.co"
+SUPABASE_ANON_KEY = "sb_publishable_EIIS87FxTdbxd_G8pn7_pg_Y6hFtxms"

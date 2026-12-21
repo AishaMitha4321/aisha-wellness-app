@@ -11,6 +11,8 @@
  * supplemented by any [link](url) pairs the model includes in its response.
  */
 
+import { supabase } from './supabase'
+
 // ── Endpoint resolution ─────────────────────────────────────────────────
 // Two modes:
 //   1. PROXY (production / Pages):  VITE_OPENAI_PROXY_URL points to the
@@ -30,9 +32,16 @@ function openaiConfigured() {
   return API_KEY && API_KEY !== 'your_openai_api_key_here'
 }
 
-function openaiHeaders() {
+// Proxy mode sends the signed-in user's Supabase token — the Worker refuses
+// requests without one. Direct mode sends the dev OpenAI key.
+async function openaiHeaders() {
   const headers = { 'Content-Type': 'application/json' }
-  if (!PROXY_URL && API_KEY) headers.Authorization = `Bearer ${API_KEY}`
+  if (PROXY_URL) {
+    const { data } = await supabase.auth.getSession()
+    if (data.session) headers.Authorization = `Bearer ${data.session.access_token}`
+  } else if (API_KEY) {
+    headers.Authorization = `Bearer ${API_KEY}`
+  }
   return headers
 }
 
@@ -121,7 +130,7 @@ export async function analyseMealImage(imageDataUrl, description) {
   try {
     const res = await fetch(CHAT_ENDPOINT, {
       method: 'POST',
-      headers: openaiHeaders(),
+      headers: await openaiHeaders(),
       body: JSON.stringify({
         model: 'gpt-4o-mini',
         messages: [{ role: 'user', content }],
@@ -162,7 +171,7 @@ MIX: about 75% simple general knowledge and about 25% maths.
 
 GENERAL KNOWLEDGE (about 75%):
 - Fun facts about New Zealand: kiwi, Wellington, Auckland, Aotearoa, All Blacks, Māori culture
-- Pop culture from the 1960s–1990s: The Beatles, Elvis, ABBA, Queen, Whitney Houston, iconic films, the moon landing, famous sporting events
+- Pop culture from the 1960s–1990s (sparingly — at most 1 in 10 questions): famous singers, iconic films, the moon landing, famous sporting events
 - Common-knowledge / CAPTCHA-style questions: colours, days, months, seasons, opposites, number of legs, common animals
 - Simple geography: capital cities, oceans, continents
 
@@ -201,7 +210,7 @@ export async function generateQuestions(n, recentQuestions = []) {
   try {
     const res = await fetch(CHAT_ENDPOINT, {
       method: 'POST',
-      headers: openaiHeaders(),
+      headers: await openaiHeaders(),
       body: JSON.stringify({
         model: 'gpt-4o-mini',
         messages: [
@@ -247,7 +256,7 @@ export async function chatWithAisha(userMessage) {
   try {
     const res = await fetch(CHAT_ENDPOINT, {
       method: 'POST',
-      headers: openaiHeaders(),
+      headers: await openaiHeaders(),
       body: JSON.stringify({
         model: 'gpt-4o-mini',
         messages: [

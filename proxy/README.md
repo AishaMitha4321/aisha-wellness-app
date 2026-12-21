@@ -95,6 +95,10 @@ GPU-second billing.
 
 ## How the protection works
 
+- **Signed-in users only**: every request must carry a Supabase access token,
+  which the Worker checks with Supabase before calling OpenAI.
+- **Request lock**: only `gpt-4o-mini`, at most 2000 reply tokens, and a body
+  size cap; any other options are dropped.
 - **Origin allow-list** ([src/index.js](src/index.js)): rejects any request
   whose `Origin` header isn't `https://lotusnz.netlify.app` or a localhost
   Vite dev server. A `curl` from a random script has no `Origin` and is

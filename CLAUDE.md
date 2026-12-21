@@ -79,6 +79,28 @@ OpenAI is reached in two modes, resolved in
 (returning WAV). All credentials are Worker **secrets** — never put them in the
 client bundle or the repo. CORS is restricted to an `ALLOWED_ORIGINS` list.
 
+The Worker only forwards requests that come from an allowed origin, carry a
+signed-in user's Supabase access token, and ask for `gpt-4o-mini` (with capped
+size and `max_tokens`). `SUPABASE_URL` / `SUPABASE_ANON_KEY` in
+[proxy/wrangler.toml](proxy/wrangler.toml) are public values used for that check.
+
+### Accounts & user data (Supabase)
+
+- [src/utils/auth.js](src/utils/auth.js) — email + password accounts with a
+  display username. Sign-up requires confirming an emailed link; password reset
+  is by emailed link. Legacy username-only accounts (synthetic email) still sign
+  in by username. Both links rely on `detectSessionInUrl` and on the Supabase
+  dashboard's Site URL / redirect URLs pointing at the Netlify URL.
+- [src/utils/dataSync.js](src/utils/dataSync.js) — sleep, diet, memory sessions
+  and per-question memory-game progress. On sign-in the local question bank is
+  rebuilt from the account's `question_progress` rows.
+- [supabase/](supabase/) — SQL to run by hand in the Supabase SQL editor.
+  [account.sql](supabase/account.sql) adds `question_progress` and the
+  `delete_own_account()` function behind "Delete my account".
+- [src/components/PrivacyScreen.jsx](src/components/PrivacyScreen.jsx) — privacy
+  policy and not-medical-advice disclaimer; keep it in step with what is
+  actually collected and which services receive it.
+
 ### Deployment
 
 - Hosted on **Netlify** at https://lotusnz.netlify.app. Netlify is connected to

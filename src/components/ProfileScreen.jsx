@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { changeUsername, changePassword, signOut } from '../utils/auth'
 import MicButton from './MicButton'
+import DeleteAccount from './DeleteAccount'
 
-export default function ProfileScreen({ username, onProfileChange, onSignedOut, onHome }) {
+export default function ProfileScreen({ username, onProfileChange, onSignedOut, onShowPrivacy, onHome }) {
   // 'view' — showing username + masked password
   // 'edit-username' — inline username editor
   // 'change-password' — current + new password form
@@ -59,6 +60,8 @@ export default function ProfileScreen({ username, onProfileChange, onSignedOut, 
       >
         Sign out
       </button>
+
+      <DeleteAccount onDeleted={onSignedOut} onShowPrivacy={onShowPrivacy} />
 
       <div className="home-indicator" />
     </div>

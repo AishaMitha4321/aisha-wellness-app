@@ -2,13 +2,14 @@ import { useState, useEffect, useCallback } from 'react'
 import { fetchLinkedPatients, linkPatient, unlinkPatient } from '../utils/caregiver'
 import { signOut } from '../utils/auth'
 import MicButton from './MicButton'
+import DeleteAccount from './DeleteAccount'
 
 /**
  * The caregiver's own home: the people they look after, and a way to add more.
- * Adding a patient needs that patient's username and password — entered once,
+ * Adding a patient needs that patient's email and password — entered once,
  * never stored, used only to record the link (see utils/caregiver.js).
  */
-export default function CaregiverHomeScreen({ onOpenPatient, onSignedOut }) {
+export default function CaregiverHomeScreen({ onOpenPatient, onSignedOut, onShowPrivacy }) {
   const [patients,  setPatients]  = useState([])
   const [loading,   setLoading]   = useState(true)
   const [subScreen, setSubScreen] = useState('list')   // 'list' | 'add'
@@ -91,6 +92,8 @@ export default function CaregiverHomeScreen({ onOpenPatient, onSignedOut }) {
         Sign out
       </button>
 
+      <DeleteAccount onDeleted={onSignedOut} onShowPrivacy={onShowPrivacy} />
+
       <div className="home-indicator" />
     </div>
   )
@@ -121,30 +124,32 @@ function AddPatient({ onCancel, onAdded }) {
 
       <h1 className="profile-heading">Add a patient</h1>
       <p className="auth-sub">
-        Enter the patient’s username and password to the app. You only need to do
+        Enter the email and password the patient uses for the app. You only need to do
         this once — their password isn’t saved.
       </p>
 
       <form className="auth-form" onSubmit={save}>
         <label className="auth-field">
-          <span className="auth-label">Patient’s username</span>
+          <span className="auth-label">Patient’s email</span>
           <div className="input-with-mic">
             <input
               className="auth-input"
               type="text"
+              inputMode="email"
               autoCapitalize="off"
               autoCorrect="off"
               value={username}
               onChange={(e) => setUsername(e.target.value)}
               disabled={saving}
-              aria-label="Patient’s username"
+              aria-label="Patient’s email"
               autoFocus
             />
             <MicButton
-              ariaLabel="Speak the patient’s username"
+              ariaLabel="Speak the patient’s email"
               onResult={(t) => setUsername(t.replace(/\s+/g, '').toLowerCase())}
             />
           </div>
+          <span className="auth-hint">If their account was made before emails were needed, enter their username.</span>
         </label>
 
         <label className="auth-field">

@@ -4,13 +4,13 @@
  * A caregiver_links row is what grants a caregiver access to a patient's data;
  * the RLS policies in supabase/caregiver.sql do the rest. Only a session
  * authenticated AS THE PATIENT may insert that row, so linking works like this:
- * the caregiver types the patient's username and password, we sign a throwaway
+ * the caregiver types the patient's email (or legacy username) and password, we sign a throwaway
  * client in with them just long enough to insert the link, then sign it out.
  * The password is never stored and the patient session never persists.
  */
 import { createClient } from '@supabase/supabase-js'
 import { supabase, supabaseConfigured } from './supabase'
-import { usernameToEmail, normaliseUsername, roleFromSession } from './auth'
+import { loginEmail, normaliseUsername, roleFromSession, usernameFromSession } from './auth'
 
 const SUPABASE_URL      = import.meta.env.VITE_SUPABASE_URL
 const SUPABASE_ANON_KEY = import.meta.env.VITE_SUPABASE_ANON_KEY
@@ -57,10 +57,9 @@ function makeTempClient() {
  * Verify the patient's credentials and record the link.
  * Returns { ok: true, patient: { id, username } } or { ok: false, error }.
  */
-export async function linkPatient(username, password) {
+export async function linkPatient(identifier, password) {
   if (!supabaseConfigured) return { ok: false, error: 'Accounts are not set up yet.' }
-  const uname = normaliseUsername(username)
-  if (!uname || !password) return { ok: false, error: 'Enter the patient’s username and password.' }
+  if (!normaliseUsername(identifier) || !password) return { ok: false, error: 'Enter the patient’s email and password.' }
 
   const { data: caregiverSession } = await supabase.auth.getSession()
   const caregiverId = caregiverSession?.session?.user?.id
@@ -69,10 +68,11 @@ export async function linkPatient(username, password) {
   const temp = makeTempClient()
   try {
     const { data, error } = await temp.auth.signInWithPassword({
-      email: usernameToEmail(uname),
+      email: loginEmail(identifier),
       password,
     })
-    if (error) return { ok: false, error: 'Wrong username or password for that patient.' }
+    if (error) return { ok: false, error: 'Wrong email or password for that patient.' }
+    const uname = usernameFromSession(data.session)
 
     const patientId = data.session.user.id
     if (patientId === caregiverId) {

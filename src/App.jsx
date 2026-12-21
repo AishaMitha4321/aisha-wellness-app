@@ -1,11 +1,12 @@
 import { useState, useEffect, useCallback } from 'react'
-import { initBank, selectForSession, recordAttempt, ensureUnseen } from './utils/questionBank'
+import { initBank, selectForSession, recordAttempt, ensureUnseen, applyProgress, localProgress } from './utils/questionBank'
 import { supabaseConfigured } from './utils/supabase'
 import { getSession, onAuthChange, fetchProfile, usernameFromSession, roleFromSession } from './utils/auth'
 import {
   fetchSleepLogs, upsertSleepLog, deleteSleepLog,
   fetchDietLogs,  insertDietLog, updateDietLog, deleteDietLog,
   fetchMemorySessions, insertMemorySession,
+  fetchQuestionProgress, upsertQuestionProgress,
 } from './utils/dataSync'
 import HomeScreen from './components/HomeScreen'
 import SetupScreen from './components/SetupScreen'
@@ -24,6 +25,9 @@ import MemoryInsightsScreen from './components/MemoryInsightsScreen'
 import SpeakerButton from './components/SpeakerButton'
 import LoginScreen from './components/LoginScreen'
 import SignupScreen from './components/SignupScreen'
+import ForgotPasswordScreen from './components/ForgotPasswordScreen'
+import ResetPasswordScreen from './components/ResetPasswordScreen'
+import PrivacyScreen from './components/PrivacyScreen'
 import ProfileScreen from './components/ProfileScreen'
 import CaregiverHomeScreen from './components/CaregiverHomeScreen'
 import PatientHomeScreen from './components/PatientHomeScreen'
@@ -67,6 +71,14 @@ export default function App() {
   const [session,     setSession]     = useState(null)
   const [authLoading, setAuthLoading] = useState(true)
   const [profile,     setProfile]     = useState(null)
+  // True after arriving from a password-reset email, until a new one is saved.
+  // Read from the link itself too: Supabase can announce the recovery before
+  // this component has subscribed to auth changes.
+  const [recovering,  setRecovering]  = useState(() => window.location.hash.includes('type=recovery'))
+  // An emailed link that was already used or has expired.
+  const [linkExpired] = useState(() => window.location.hash.includes('error_code=otp_expired'))
+  // Privacy & disclaimer page — shown over whatever screen asked for it.
+  const [showPrivacy, setShowPrivacy] = useState(false)
 
   // Caregiver mode: the patient currently open, as { id, username }. Null means
   // the caregiver is on their patient list (or the user is a patient themselves).
@@ -82,8 +94,9 @@ export default function App() {
       const s = await getSession()
       setSession(s)
       setAuthLoading(false)
-      unsubscribe = onAuthChange((newSession) => {
+      unsubscribe = onAuthChange((newSession, event) => {
         setSession(newSession)
+        if (event === 'PASSWORD_RECOVERY') setRecovering(true)
         if (!newSession) {
           setProfile(null)
           setActivePatient(null)
@@ -123,6 +136,28 @@ export default function App() {
     // A caregiver with no patient open has nothing to load.
     if (session && !(isCaregiver && !activePatient)) loadUserData(targetUserId)
   }, [session, isCaregiver, activePatient, targetUserId, loadUserData])
+
+  // ─── Memory-game progress follows the account ───────────────────────────
+  // On sign-in, make this device's question bank match the patient's saved
+  // progress, so repeats work on any device (and a shared device doesn't mix
+  // two people's progress).
+  const ownUserId = session?.user?.id ?? null
+  useEffect(() => {
+    if (!ownUserId || isCaregiver || !bankReady) return
+    ;(async () => {
+      const rows = await fetchQuestionProgress(ownUserId)
+      if (rows === null) return   // couldn't reach the server — leave the bank alone
+      const owner = localStorage.getItem('aisha_bank_owner')
+      const local = localProgress()
+      if (rows.length === 0 && !owner && local.length > 0) {
+        // First sync on a device that predates account-synced progress: upload it.
+        await upsertQuestionProgress(local, ownUserId)
+      } else {
+        applyProgress(rows)
+      }
+      localStorage.setItem('aisha_bank_owner', ownUserId)
+    })()
+  }, [ownUserId, isCaregiver, bankReady])
 
   // ─── Sleep logs — optimistic + Supabase upsert ──────────────────────────
   async function handleSleepLogsChange(newLogs) {
@@ -298,7 +333,13 @@ export default function App() {
 
   async function handleAnswer(isCorrect) {
     const currentQ = gameQuestions[currentIndex]
-    if (currentQ) recordAttempt(currentQ.id, isCorrect)
+    if (currentQ) {
+      const progress = recordAttempt(currentQ.id, isCorrect)
+      if (progress) {
+        upsertQuestionProgress([progress], session.user.id)
+          .then((res) => { if (!res.ok) console.warn('Progress save failed:', res.error) })
+      }
+    }
 
     const newAnswers = [...answers, isCorrect]
     setAnswers(newAnswers)
@@ -338,6 +379,27 @@ export default function App() {
     return <div className="app-shell" style={{ '--font-scale': fontScale }} />
   }
 
+  // Privacy & disclaimer — available signed in or out.
+  if (showPrivacy) {
+    return (
+      <div className="app-shell" style={{ '--font-scale': fontScale }}>
+        <div className="app-toolbar">
+          <SpeakerButton />
+        </div>
+        <PrivacyScreen onBack={() => setShowPrivacy(false)} />
+      </div>
+    )
+  }
+
+  // Arrived from a password-reset email — choose a new password first.
+  if (session && recovering) {
+    return (
+      <div className="app-shell" style={{ '--font-scale': fontScale }}>
+        <ResetPasswordScreen onDone={() => { setRecovering(false); setScreen('home') }} />
+      </div>
+    )
+  }
+
   // 2) Not signed in — show login or signup only. No toolbar. No app router.
   if (!session) {
     if (!supabaseConfigured) {
@@ -360,6 +422,7 @@ export default function App() {
             <SignupScreen
               onSignedIn={() => setScreen('home')}
               onGoToLogin={() => setScreen('login')}
+              onShowPrivacy={() => setShowPrivacy(true)}
             />
           )
         case 'caregiver-signup':
@@ -368,8 +431,11 @@ export default function App() {
               mode="caregiver"
               onSignedIn={() => setScreen('home')}
               onGoToLogin={() => setScreen('caregiver-login')}
+              onShowPrivacy={() => setShowPrivacy(true)}
             />
           )
+        case 'forgot-password':
+          return <ForgotPasswordScreen onBack={() => setScreen('login')} />
         case 'caregiver-login':
           return (
             <LoginScreen
@@ -377,6 +443,8 @@ export default function App() {
               onSignedIn={() => setScreen('home')}
               onGoToSignup={() => setScreen('caregiver-signup')}
               onSwitchMode={() => setScreen('login')}
+              onForgotPassword={() => setScreen('forgot-password')}
+              onShowPrivacy={() => setShowPrivacy(true)}
             />
           )
         default:
@@ -385,12 +453,20 @@ export default function App() {
               onSignedIn={() => setScreen('home')}
               onGoToSignup={() => setScreen('signup')}
               onSwitchMode={() => setScreen('caregiver-login')}
+              onForgotPassword={() => setScreen('forgot-password')}
+              onShowPrivacy={() => setShowPrivacy(true)}
             />
           )
       }
     }
     return (
       <div className="app-shell" style={{ '--font-scale': fontScale }}>
+        {linkExpired && (screen === 'home' || screen === 'login') && (
+          <p className="auth-error auth-link-expired">
+            That email link has expired or was already used. Sign in, or tap
+            “Forgot your password?” to get a new one.
+          </p>
+        )}
         {authScreen()}
       </div>
     )
@@ -406,6 +482,7 @@ export default function App() {
         <CaregiverHomeScreen
           onOpenPatient={(p) => { setActivePatient(p); setScreen('home') }}
           onSignedOut={() => setScreen('login')}
+          onShowPrivacy={() => setShowPrivacy(true)}
         />
       </div>
     )
@@ -473,6 +550,7 @@ export default function App() {
           username={profile?.username || usernameFromSession(session)}
           onProfileChange={(newUsername) => setProfile((p) => ({ ...p, username: newUsername }))}
           onSignedOut={() => setScreen('login')}
+          onShowPrivacy={() => setShowPrivacy(true)}
           onHome={() => setScreen('home')}
         />
       )}

@@ -1,17 +1,17 @@
 /**
- * Username-only auth on top of Supabase's email/password auth.
+ * Accounts on Supabase email/password auth.
  *
- * Trick: Supabase Auth is email-based, but we don't want to ask patients for
- * an email. So we synthesise a deterministic internal email from the username
- * (`<username>@<project>.supabase.co`) that the user never sees. Using the
- * project's own Supabase subdomain guarantees the domain is (a) real and
- * DNS-valid, (b) never on Supabase's disposable-email blocklist that rejects
- * `example.com`, `test.com`, `.local`, etc. The `profiles` table holds the
- * human-facing username and enforces uniqueness.
+ * New accounts sign up with a real email address (confirmed by an emailed
+ * link before the app opens) plus a display username held in `profiles`.
+ * The email is what makes password reset possible.
+ *
+ * Legacy accounts were created username-only, with a synthetic internal email
+ * (`<username>@<project>.supabase.co`). They still sign in by username; they
+ * have no inbox, so no password reset.
  */
 import { supabase, supabaseConfigured } from './supabase'
 
-// Derive the synthetic-email domain from the Supabase URL.
+// Legacy accounts: the synthetic-email domain, derived from the Supabase URL.
 // e.g. https://rhmcgvupkhrapkcildem.supabase.co  →  rhmcgvupkhrapkcildem.supabase.co
 const EMAIL_DOMAIN = (() => {
   const raw = import.meta.env.VITE_SUPABASE_URL || ''
@@ -39,8 +39,24 @@ export function validatePassword(password) {
   return null
 }
 
+export function validateEmail(email) {
+  if (!email)                                   return 'Please enter your email address.'
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return 'That email address doesn’t look right.'
+  return null
+}
+
 export function usernameToEmail(username) {
   return `${normaliseUsername(username)}@${EMAIL_DOMAIN}`
+}
+
+/** What a user types to sign in: an email, or a legacy account's username. */
+export function loginEmail(identifier) {
+  const id = normaliseUsername(identifier)
+  return id.includes('@') ? id : usernameToEmail(id)
+}
+
+function isLegacyAccount(session) {
+  return String(session?.user?.email || '').endsWith(`@${EMAIL_DOMAIN}`)
 }
 
 /**
@@ -70,33 +86,45 @@ function notConfiguredError() {
  * constraint on profiles.username causes the trigger to fail, which rolls
  * back the whole transaction so no orphan auth user is left behind.
  */
-export async function signUpWithUsername(username, password, role = 'patient') {
+export async function signUp(email, username, password, role = 'patient') {
   if (!supabaseConfigured) return notConfiguredError()
+  const mail  = normaliseUsername(email)
   const uname = normaliseUsername(username)
+  const eErr  = validateEmail(mail); if (eErr) return { ok: false, error: eErr }
   const uErr  = validateUsername(uname); if (uErr) return { ok: false, error: uErr }
   const pErr  = validatePassword(password); if (pErr) return { ok: false, error: pErr }
 
   const { data, error } = await supabase.auth.signUp({
-    email:    usernameToEmail(uname),
+    email:    mail,
     password,
-    options:  { data: { username: uname, role } },   // username is read by the DB trigger
+    options:  {
+      data:            { username: uname, role },   // username is read by the DB trigger
+      emailRedirectTo: window.location.origin,
+    },
   })
   if (error) return { ok: false, error: friendlyAuthError(error, uname) }
-  return { ok: true, session: data.session }
+  // Supabase hides "email already registered" behind a user with no identities.
+  if (data.user && data.user.identities?.length === 0) {
+    return { ok: false, error: 'There’s already an account with that email. Try signing in instead.' }
+  }
+  // No session yet means a confirmation email is on its way.
+  return { ok: true, session: data.session, needsConfirmation: !data.session }
 }
 
 // ── Sign in ────────────────────────────────────────────────────────────
-export async function signInWithUsername(username, password, expectedRole = 'patient') {
+export async function signIn(identifier, password, expectedRole = 'patient') {
   if (!supabaseConfigured) return notConfiguredError()
-  const uname = normaliseUsername(username)
-  const uErr  = validateUsername(uname); if (uErr) return { ok: false, error: uErr }
+  if (!normaliseUsername(identifier)) return { ok: false, error: 'Please enter your email.' }
   if (!password) return { ok: false, error: 'Please enter your password.' }
 
   const { data, error } = await supabase.auth.signInWithPassword({
-    email:    usernameToEmail(uname),
+    email:    loginEmail(identifier),
     password,
   })
-  if (error) return { ok: false, error: friendlyAuthError(error, uname) }
+  if (error) {
+    const unconfirmed = (error.message || '').toLowerCase().includes('email not confirmed')
+    return { ok: false, error: friendlyAuthError(error), needsConfirmation: unconfirmed }
+  }
 
   // Right password, wrong door — sign back out so the app never lands a
   // caregiver in the patient app or vice versa.
@@ -106,6 +134,52 @@ export async function signInWithUsername(username, password, expectedRole = 'pat
     return { ok: false, error: wrongRoleError(actualRole) }
   }
   return { ok: true, session: data.session }
+}
+
+// ── Email confirmation ─────────────────────────────────────────────────
+/** Sends the sign-up confirmation link again, for when it was lost or went to spam. */
+export async function resendConfirmation(email) {
+  if (!supabaseConfigured) return notConfiguredError()
+  const mail = normaliseUsername(email)
+  const eErr = validateEmail(mail); if (eErr) return { ok: false, error: eErr }
+  const { error } = await supabase.auth.resend({
+    type:    'signup',
+    email:   mail,
+    options: { emailRedirectTo: window.location.origin },
+  })
+  return error ? { ok: false, error: friendlyAuthError(error) } : { ok: true }
+}
+
+// ── Password reset ─────────────────────────────────────────────────────
+/** Emails a reset link. The link opens the app on its "new password" screen. */
+export async function requestPasswordReset(email) {
+  if (!supabaseConfigured) return notConfiguredError()
+  const mail = normaliseUsername(email)
+  const eErr = validateEmail(mail); if (eErr) return { ok: false, error: eErr }
+  const { error } = await supabase.auth.resetPasswordForEmail(mail, {
+    redirectTo: window.location.origin,
+  })
+  return error ? { ok: false, error: friendlyAuthError(error) } : { ok: true }
+}
+
+/** Sets the password for the session a reset link just opened. */
+export async function setNewPassword(password) {
+  const pErr = validatePassword(password); if (pErr) return { ok: false, error: pErr }
+  const { error } = await supabase.auth.updateUser({ password })
+  return error ? { ok: false, error: friendlyAuthError(error) } : { ok: true }
+}
+
+// ── Delete account ─────────────────────────────────────────────────────
+/**
+ * Permanently deletes the signed-in user's account and all their data, via
+ * the delete_own_account() database function (supabase/account.sql).
+ */
+export async function deleteAccount() {
+  if (!supabaseConfigured) return notConfiguredError()
+  const { error } = await supabase.rpc('delete_own_account')
+  if (error) return { ok: false, error: 'Could not delete your account. Please try again.' }
+  await supabase.auth.signOut().catch(() => {})
+  return { ok: true }
 }
 
 // ── Sign out ───────────────────────────────────────────────────────────
@@ -122,11 +196,12 @@ export async function getSession() {
 
 /**
  * Subscribe to auth-state changes. Returns an unsubscribe function.
- * Fires on sign in, sign out, token refresh.
+ * Fires on sign in, sign out, token refresh. `event` is 'PASSWORD_RECOVERY'
+ * when the user arrived from a password-reset email.
  */
 export function onAuthChange(callback) {
-  const { data } = supabase.auth.onAuthStateChange((_event, session) => {
-    callback(session)
+  const { data } = supabase.auth.onAuthStateChange((event, session) => {
+    callback(session, event)
   })
   return () => data.subscription.unsubscribe()
 }
@@ -164,8 +239,9 @@ export async function fetchProfile() {
 
 // ── Change username ────────────────────────────────────────────────────
 /**
- * Updates BOTH the profiles.username AND the auth user's email (so subsequent
- * logins with the new username continue to work via the synthetic-email path).
+ * Updates profiles.username and the username in the auth metadata. Legacy
+ * accounts also get their synthetic email updated, so logging in with the new
+ * username keeps working.
  */
 export async function changeUsername(newUsername) {
   if (!supabaseConfigured) return notConfiguredError()
@@ -189,16 +265,11 @@ export async function changeUsername(newUsername) {
     }
   }
 
-  // 2. Update the auth email so future logins via the new username work.
-  const { error: emailErr } = await supabase.auth.updateUser({
-    email: usernameToEmail(uname),
-  })
-  if (emailErr) {
-    // Roll back the profile change so username and email don't drift out of sync.
-    // We can't know the old username here without fetching it beforehand — the
-    // caller should refetch profile after this returns to reflect actual state.
-    return { ok: false, error: emailErr.message }
-  }
+  // 2. Keep the auth user in step.
+  const patch = { data: { username: uname } }
+  if (isLegacyAccount(session)) patch.email = usernameToEmail(uname)
+  const { error: authErr } = await supabase.auth.updateUser(patch)
+  if (authErr) return { ok: false, error: authErr.message }
 
   return { ok: true, username: uname }
 }
@@ -232,8 +303,13 @@ export async function changePassword(currentPassword, newPassword) {
 function friendlyAuthError(error, username) {
   const msg = (error?.message || '').toLowerCase()
   if (msg.includes('invalid login credentials'))
-    return `Wrong username or password.`
+    return `Wrong email or password.`
+  if (msg.includes('email not confirmed'))
+    return 'Please confirm your email first — tap the link in the email we sent you.'
   if (msg.includes('user already registered') || msg.includes('already exists'))
+    return 'There’s already an account with that email. Try signing in instead.'
+  // The profiles trigger fails on a duplicate username, rolling the signup back.
+  if (msg.includes('database error saving new user'))
     return `The username "${username}" is already taken. Please choose another.`
   if (msg.includes('password should be at least'))
     return 'Password must be at least 6 characters.'

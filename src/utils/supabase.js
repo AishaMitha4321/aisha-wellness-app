@@ -16,7 +16,7 @@ export const supabase = createClient(
     auth: {
       persistSession:      true,
       autoRefreshToken:    true,
-      detectSessionInUrl:  false, // no OAuth redirect flows
+      detectSessionInUrl:  true,  // email-confirmation and password-reset links
     },
   },
 )

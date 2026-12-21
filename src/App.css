@@ -179,6 +179,48 @@ body {
 }
 .auth-link:hover { color: var(--green-dark); }
 
+.auth-link-expired { margin: 60px 28px -40px; zoom: var(--font-scale, 1); }
+.auth-disclaimer { font-size: 12.5px; color: var(--text-light); line-height: 1.5; }
+.auth-hint .auth-link, .auth-disclaimer .auth-link { font-size: inherit; }
+
+/* Profile / caregiver footer: privacy link + delete account */
+.account-footer { margin-top: 4px; }
+.account-delete-link, .account-delete-link:hover { color: var(--wrong); }
+.account-delete-confirm {
+  margin-top: 16px;
+  padding: 14px;
+  border: 2px solid var(--wrong);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.account-delete-text { font-size: 14.5px; color: var(--text); line-height: 1.45; }
+.account-delete-btn, .account-delete-btn:hover:not(:disabled) { background: var(--wrong); }
+
+/* Privacy & disclaimer page */
+.privacy-screen { padding-top: 68px; }
+.privacy-section { margin-bottom: 18px; }
+.privacy-section h2 {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--green);
+  margin-bottom: 6px;
+}
+.privacy-section p, .privacy-section li {
+  font-size: 14.5px;
+  color: var(--text);
+  line-height: 1.55;
+}
+.privacy-section p + p { margin-top: 8px; }
+.privacy-section ul { padding-left: 20px; display: flex; flex-direction: column; gap: 6px; }
+.privacy-section a { color: var(--green); font-weight: 700; }
+.privacy-section--notice {
+  background: var(--green-faint);
+  border-radius: var(--radius);
+  padding: 14px;
+}
+
 /* Profile button (top-left of home screen, mirrors .speaker-btn) */
 .app-toolbar--left {
   right: auto;

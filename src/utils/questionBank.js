@@ -132,8 +132,11 @@ export function totalQuestions() {
 // Maths = arithmetic plus numeric sequences. Day/month/letter patterns count as
 // general knowledge.
 const MATHS_WHERE = "(category = 'Arithmetic' OR (category = 'Pattern' AND question GLOB '*[0-9]*'))"
-const GK_WHERE    = `NOT ${MATHS_WHERE}`
+const POP_WHERE   = "category = 'Pop Culture'"
+const GK_WHERE    = `NOT ${MATHS_WHERE} AND NOT ${POP_WHERE}`
 const MATHS_SHARE = 0.25
+// Pop culture is capped at this share of a session; it never fills gaps.
+const POP_SHARE   = 0.1
 
 function _countWhere(where) {
   const r = db.exec(`SELECT COUNT(*) FROM questions WHERE ${where}`)
@@ -179,9 +182,9 @@ function _pick(where, count) {
 }
 
 /**
- * Pick `count` questions for a session: 25% maths, 75% general knowledge.
- * Within each bucket, draws from wrong/correct/unseen pools (see _pick).
- * If one bucket is short, the other fills the gap.
+ * Pick `count` questions for a session: 25% maths, ~10% pop culture, the rest
+ * general knowledge. Within each bucket, draws from wrong/correct/unseen pools
+ * (see _pick). If maths or general knowledge is short, the other fills the gap.
  *
  * Returns { questions: Q[], repeatIds: Set<id> }.
  * repeatIds = ids drawn from the wrong/correct pools (used to compute the memory score).
@@ -189,18 +192,24 @@ function _pick(where, count) {
 export function selectForSession(count) {
   const mathsCount = Math.round(count * MATHS_SHARE)
   let maths = _pick(MATHS_WHERE, mathsCount)
-  const gk  = _pick(GK_WHERE, count - maths.rows.length)
-  if (maths.rows.length + gk.rows.length < count) {
-    maths = _pick(MATHS_WHERE, count - gk.rows.length)
+  const pop = _pick(POP_WHERE, Math.round(count * POP_SHARE))
+  const gk  = _pick(GK_WHERE, count - maths.rows.length - pop.rows.length)
+  if (maths.rows.length + pop.rows.length + gk.rows.length < count) {
+    maths = _pick(MATHS_WHERE, count - pop.rows.length - gk.rows.length)
   }
 
-  const repeatIds = new Set([...maths.repeatIds, ...gk.repeatIds])
-  const merged    = shuffle([...maths.rows, ...gk.rows])
+  const repeatIds = new Set([...maths.repeatIds, ...pop.repeatIds, ...gk.repeatIds])
+  const merged    = shuffle([...maths.rows, ...pop.rows, ...gk.rows])
   return { questions: _rowsToQuestions(merged), repeatIds }
 }
 
+/**
+ * Record an answer. Returns the question's updated progress row
+ * ({ question, answer, category, attempts, lastCorrect, lastSeen }) so the
+ * caller can sync it to the user's account.
+ */
 export function recordAttempt(questionId, correct) {
-  if (!db) return
+  if (!db) return null
   db.run(
     `UPDATE questions
         SET attempts = attempts + 1,
@@ -209,6 +218,48 @@ export function recordAttempt(questionId, correct) {
       WHERE id = ?`,
     [correct ? 1 : 0, questionId]
   )
+  _schedulePersist()
+  return _progressRows('id = ?', [questionId])[0] ?? null
+}
+
+function _progressRows(where, params = []) {
+  return _all(`SELECT * FROM questions WHERE ${where}`, params).map(r => ({
+    question:    r.question,
+    answer:      safeParseAnswers(r.answer),
+    category:    r.category,
+    attempts:    r.attempts,
+    lastCorrect: r.last_correct === 1,
+    // SQLite's datetime('now') is UTC as 'YYYY-MM-DD HH:MM:SS'
+    lastSeen:    r.last_seen ? r.last_seen.replace(' ', 'T') + 'Z' : null,
+  }))
+}
+
+/** Every question answered on this device, as progress rows. */
+export function localProgress() {
+  if (!db) return []
+  return _progressRows('last_correct IS NOT NULL')
+}
+
+/**
+ * Make this device's bank match a user's saved progress: forget whatever was
+ * answered here before, then mark the given rows as answered — adding any
+ * questions (e.g. AI-generated on another device) the bank doesn't have yet.
+ */
+export function applyProgress(rows) {
+  if (!db) return
+  db.run('UPDATE questions SET attempts = 0, last_correct = NULL, last_seen = NULL')
+  const insert = db.prepare(
+    'INSERT OR IGNORE INTO questions (question, answer, category, source) VALUES (?, ?, ?, ?)'
+  )
+  const update = db.prepare(
+    'UPDATE questions SET attempts = ?, last_correct = ?, last_seen = ? WHERE question = ?'
+  )
+  for (const r of rows) {
+    insert.run([r.question, JSON.stringify(r.answer), r.category ?? 'Recall', 'llm'])
+    update.run([r.attempts, r.lastCorrect ? 1 : 0, r.lastSeen, r.question])
+  }
+  insert.free()
+  update.free()
   _schedulePersist()
 }
 
