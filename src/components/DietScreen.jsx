@@ -16,7 +16,7 @@ const LABELS = {
   fats:       'Fats',
 }
 
-export default function DietScreen({ logs, onLogMeal, onSeeRecs, onViewHistory, onHome }) {
+export default function DietScreen({ logs, mealLimitReached, maxMeals, onLogMeal, onSeeRecs, onViewHistory, onHome }) {
   const [view,     setView]     = useState('day')
   const [selected, setSelected] = useState(() => atNoon(new Date()))   // the day being viewed
 
@@ -58,6 +58,7 @@ export default function DietScreen({ logs, onLogMeal, onSeeRecs, onViewHistory, 
     ? `You haven't logged any meals ${view === 'day' && dayKey !== today ? 'on ' : ''}${period}. Log meals to view your diet.`
     : `Your diet for ${period} is ${macros.fibreCarbs} percent fibre and carbs, ${macros.fats} percent fats, `
       + `${macros.fruitsVeg} percent fruits and vegetables, and ${macros.protein} percent protein.`
+    + (mealLimitReached ? ` You've logged ${maxMeals} meals today, the most for one day.` : '')
 
   return (
     <div className="screen diet-screen" data-narration={narration}>
@@ -157,7 +158,12 @@ export default function DietScreen({ logs, onLogMeal, onSeeRecs, onViewHistory, 
 
       {/* Action buttons */}
       <div className="diet-action-row">
-        <button className="start-btn" onClick={onLogMeal}>
+        {mealLimitReached && (
+          <p className="diet-empty-state">
+            You’ve logged {maxMeals} meals today — that’s the most for one day. You can log more tomorrow.
+          </p>
+        )}
+        <button className="start-btn" onClick={onLogMeal} disabled={mealLimitReached}>
           Log a meal
         </button>
         {logs.length > 0 && (

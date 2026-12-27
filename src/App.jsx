@@ -36,6 +36,9 @@ import { localDateKey } from './utils/date'
 // The bank tops itself up on demand, so this is just a UI sanity cap.
 const MAX_QUESTIONS = 30
 
+// Most meals that can be logged on one day.
+const MAX_MEALS_PER_DAY = 8
+
 const FONT_SCALES = [0.85, 1, 1.15, 1.3, 1.5]
 
 export default function App() {
@@ -203,6 +206,7 @@ export default function App() {
   const [pendingMealDesc,  setPendingMealDesc]  = useState('')
   // When set, the next Save updates this existing log row instead of inserting.
   const [editingMealId,    setEditingMealId]    = useState(null)
+  const mealsToday = dietLogs.filter((l) => l.date === localDateKey()).length
 
   function handleAnalyseMeal(imageDataUrl, description) {
     setPendingMealImage(imageDataUrl)
@@ -231,6 +235,14 @@ export default function App() {
 
   async function handleSaveMeal(analysisResult) {
     const now = new Date()
+
+    // Daily cap — re-checked here in case the limit was reached mid-flow.
+    if (!editingMealId && mealsToday >= MAX_MEALS_PER_DAY) {
+      setPendingMealImage(null)
+      setPendingMealDesc('')
+      setScreen('diet')
+      return
+    }
 
     if (editingMealId) {
       // ── Edit path: patch the existing row, keep its id / date / timestamp
@@ -269,6 +281,10 @@ export default function App() {
     const res = await insertDietLog(log, targetUserId)
     if (res.ok) {
       setDietLogs((prev) => [...prev, res.log])
+    } else if (/daily meal limit/i.test(res.error || '')) {
+      // The database refused it (supabase/meal-limit.sql) — reload the real
+      // list so the Diet screen shows the limit message.
+      setDietLogs(await fetchDietLogs(targetUserId))
     } else {
       console.warn('Diet save failed:', res.error)
       // Fall back to local-only so the user still sees their entry in-session.
@@ -643,6 +659,8 @@ export default function App() {
       {screen === 'diet' && (
         <DietScreen
           logs={dietLogs}
+          mealLimitReached={mealsToday >= MAX_MEALS_PER_DAY}
+          maxMeals={MAX_MEALS_PER_DAY}
           onLogMeal={() => { setEditingMealId(null); setPendingMealDesc(''); setPendingMealImage(null); setScreen('diet-log') }}
           onSeeRecs={() => setScreen('diet-recs')}
           onViewHistory={() => setScreen('diet-history')}
