@@ -1737,14 +1737,6 @@ body {
   flex-shrink: 0;
 }
 
-.diet-reference-note {
-  font-size: 11px;
-  color: var(--text-light);
-  text-align: center;
-  font-style: italic;
-  margin-bottom: 10px;
-}
-
 /* Meal list */
 .diet-meals-list {
   display: flex;

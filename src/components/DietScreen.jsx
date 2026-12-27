@@ -2,8 +2,6 @@ import { useState } from 'react'
 import CaregiverBadge from './CaregiverBadge'
 import { localDateKey } from '../utils/date'
 
-const MIND_TARGETS = { fruitsVeg: 40, protein: 25, fibreCarbs: 25, fats: 10 }
-
 const COLORS = {
   fruitsVeg:  '#EC6A8F', // pink
   protein:    '#4A9BD9', // blue
@@ -29,11 +27,11 @@ export default function DietScreen({ logs, onLogMeal, onSeeRecs, onViewHistory, 
   const weekLogs = logs.filter((l) => new Date(l.date + 'T12:00:00') >= sevenDaysAgo)
 
   const currentLogs = view === 'day' ? todayLogs : weekLogs
-  const isReference = currentLogs.length === 0
-  const macros      = isReference ? MIND_TARGETS : getMacroAverage(currentLogs)
+  const hasLogs     = currentLogs.length > 0
+  const macros      = hasLogs ? getMacroAverage(currentLogs) : null
   const period      = view === 'day' ? 'today' : 'this week'
-  const narration   = isReference
-    ? `You haven't logged any meals ${period} yet.`
+  const narration   = !hasLogs
+    ? `You haven't logged any meals ${period} yet. Log meals to view your diet.`
     : `Your diet for ${period} is ${macros.fibreCarbs} percent fibre and carbs, ${macros.fats} percent fats, `
       + `${macros.fruitsVeg} percent fruits and vegetables, and ${macros.protein} percent protein.`
 
@@ -61,27 +59,27 @@ export default function DietScreen({ logs, onLogMeal, onSeeRecs, onViewHistory, 
         </button>
       </div>
 
-      <p className="diet-chart-label">Balanced diet</p>
+      {hasLogs ? (
+        <>
+          <p className="diet-chart-label">Balanced diet</p>
 
-      {/* Pie chart */}
-      <div className="diet-pie-wrap">
-        <DietPieChart macros={macros} isReference={isReference} />
-      </div>
-
-      {/* Legend */}
-      <div className="diet-pie-legend">
-        {Object.entries(LABELS).map(([key, label]) => (
-          <div key={key} className="diet-legend-item">
-            <div className="diet-legend-dot" style={{ background: COLORS[key] }} />
-            <span>{label}</span>
+          {/* Pie chart */}
+          <div className="diet-pie-wrap">
+            <DietPieChart macros={macros} />
           </div>
-        ))}
-      </div>
 
-      {isReference && (
-        <p className="diet-reference-note">
-          Showing MIND diet targets — log meals to see your breakdown
-        </p>
+          {/* Legend */}
+          <div className="diet-pie-legend">
+            {Object.entries(LABELS).map(([key, label]) => (
+              <div key={key} className="diet-legend-item">
+                <div className="diet-legend-dot" style={{ background: COLORS[key] }} />
+                <span>{label}</span>
+              </div>
+            ))}
+          </div>
+        </>
+      ) : (
+        <p className="diet-empty-state">Log meals to view your diet</p>
       )}
 
       {/* Today's meal list */}
@@ -98,10 +96,6 @@ export default function DietScreen({ logs, onLogMeal, onSeeRecs, onViewHistory, 
             </div>
           ))}
         </div>
-      )}
-
-      {view === 'week' && weekLogs.length === 0 && (
-        <p className="diet-empty-state">No meals logged in the last 7 days.</p>
       )}
 
       {/* Action buttons */}
@@ -152,7 +146,7 @@ function formatTime(iso) {
 
 /* ─── Donut Pie Chart ─────────────────────────────────────── */
 
-function DietPieChart({ macros, isReference }) {
+function DietPieChart({ macros }) {
   const cx = 100, cy = 100, R = 82, r = 50
 
   const segments = [
@@ -187,7 +181,6 @@ function DietPieChart({ macros, isReference }) {
           fill={slice.color}
           stroke="white"
           strokeWidth="2"
-          opacity={isReference ? 0.75 : 1}
         />
       ))}
 
