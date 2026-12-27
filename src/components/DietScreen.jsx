@@ -17,21 +17,45 @@ const LABELS = {
 }
 
 export default function DietScreen({ logs, onLogMeal, onSeeRecs, onViewHistory, onHome }) {
-  const [view, setView] = useState('day')
+  const [view,     setView]     = useState('day')
+  const [selected, setSelected] = useState(() => atNoon(new Date()))   // the day being viewed
 
-  const today = localDateKey()
-  const todayLogs = logs.filter((l) => l.date === today)
+  // ── Selected day / week ────────────────────────────────────────────
+  const today        = localDateKey()
+  const dayKey       = localDateKey(selected)
+  const weekStart    = startOfWeek(selected)
+  const weekEnd      = addDays(weekStart, 6)
+  const weekStartKey = localDateKey(weekStart)
+  const weekEndKey   = localDateKey(weekEnd)
+  const dayLogs      = logs.filter((l) => l.date === dayKey)
+  const weekLogs     = logs.filter((l) => l.date >= weekStartKey && l.date <= weekEndKey)
+  const atLatest     = view === 'day' ? dayKey >= today : weekEndKey >= today
 
-  const sevenDaysAgo = new Date()
-  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7)
-  const weekLogs = logs.filter((l) => new Date(l.date + 'T12:00:00') >= sevenDaysAgo)
+  function step(dir) {
+    const next = addDays(selected, dir * (view === 'day' ? 1 : 7))
+    setSelected(localDateKey(next) > today ? atNoon(new Date()) : next)
+  }
 
-  const currentLogs = view === 'day' ? todayLogs : weekLogs
+  function pickDate(value) {
+    if (!value) return
+    const [y, m, d] = value.split('-').map(Number)
+    const picked = new Date(y, m - 1, d, 12)
+    setSelected(localDateKey(picked) > today ? atNoon(new Date()) : picked)
+  }
+
+  const yesterday   = localDateKey(addDays(atNoon(new Date()), -1))
+  const navLabel    = view === 'day'
+    ? (dayKey === today ? 'Today' : dayKey === yesterday ? 'Yesterday' : formatDay(selected))
+    : (weekEndKey >= today ? 'This week' : formatRange(weekStart, weekEnd))
+
+  const currentLogs = view === 'day' ? dayLogs : weekLogs
   const hasLogs     = currentLogs.length > 0
   const macros      = hasLogs ? getMacroAverage(currentLogs) : null
-  const period      = view === 'day' ? 'today' : 'this week'
+  const period      = view === 'day'
+    ? (dayKey === today ? 'today' : formatDayLong(selected))
+    : (weekEndKey >= today ? 'this week' : `the week of ${formatDayLong(weekStart)}`)
   const narration   = !hasLogs
-    ? `You haven't logged any meals ${period} yet. Log meals to view your diet.`
+    ? `You haven't logged any meals ${view === 'day' && dayKey !== today ? 'on ' : ''}${period}. Log meals to view your diet.`
     : `Your diet for ${period} is ${macros.fibreCarbs} percent fibre and carbs, ${macros.fats} percent fats, `
       + `${macros.fruitsVeg} percent fruits and vegetables, and ${macros.protein} percent protein.`
 
@@ -59,6 +83,39 @@ export default function DietScreen({ logs, onLogMeal, onSeeRecs, onViewHistory, 
         </button>
       </div>
 
+      {/* Day / week picker: arrows step, tapping the date opens the calendar */}
+      <div className="diet-date-nav">
+        <button
+          type="button"
+          className="diet-date-arrow"
+          onClick={() => step(-1)}
+          aria-label={view === 'day' ? 'Previous day' : 'Previous week'}
+        >
+          ‹
+        </button>
+        <label className="diet-date-label">
+          <span>{navLabel}</span>
+          <input
+            type="date"
+            className="diet-date-input"
+            value={dayKey}
+            max={today}
+            onChange={(e) => pickDate(e.target.value)}
+            onClick={(e) => { try { e.currentTarget.showPicker() } catch {} }}  // desktop browsers only open it from the icon otherwise
+            aria-label={view === 'day' ? 'Choose a day' : 'Choose a day in the week to view'}
+          />
+        </label>
+        <button
+          type="button"
+          className="diet-date-arrow"
+          onClick={() => step(1)}
+          disabled={atLatest}
+          aria-label={view === 'day' ? 'Next day' : 'Next week'}
+        >
+          ›
+        </button>
+      </div>
+
       {hasLogs ? (
         <>
           <p className="diet-chart-label">Balanced diet</p>
@@ -82,10 +139,10 @@ export default function DietScreen({ logs, onLogMeal, onSeeRecs, onViewHistory, 
         <p className="diet-empty-state">Log meals to view your diet</p>
       )}
 
-      {/* Today's meal list */}
-      {view === 'day' && todayLogs.length > 0 && (
+      {/* Selected day's meal list */}
+      {view === 'day' && dayLogs.length > 0 && (
         <div className="diet-meals-list">
-          {todayLogs.map((log) => (
+          {dayLogs.map((log) => (
             <div key={log.id} className="diet-meal-row">
               {log.addedByCaregiver && <CaregiverBadge />}
               <span className="diet-meal-time">{formatTime(log.timestamp)}</span>
@@ -137,6 +194,36 @@ function getMacroAverage(logs) {
     fibreCarbs: Math.round(sum.fibreCarbs / n),
     fats:       Math.round(sum.fats       / n),
   }
+}
+
+// Dates are held at local noon so stepping by days never trips over daylight saving.
+function atNoon(d) {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate(), 12)
+}
+
+function addDays(d, n) {
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate() + n, 12)
+}
+
+// Monday of the week containing `d`.
+function startOfWeek(d) {
+  return addDays(d, -((d.getDay() + 6) % 7))
+}
+
+function formatDay(d) {      // "Mon 21 Dec"
+  return d.toLocaleDateString('en-NZ', { weekday: 'short', day: 'numeric', month: 'short' })
+}
+
+function formatDayLong(d) {  // "Monday 21 December"
+  return d.toLocaleDateString('en-NZ', { weekday: 'long', day: 'numeric', month: 'long' })
+}
+
+function formatRange(a, b) { // "21 – 27 Dec", or "28 Dec – 3 Jan"
+  const end = b.toLocaleDateString('en-NZ', { day: 'numeric', month: 'short' })
+  const start = a.getMonth() === b.getMonth()
+    ? String(a.getDate())
+    : a.toLocaleDateString('en-NZ', { day: 'numeric', month: 'short' })
+  return `${start} – ${end}`
 }
 
 function formatTime(iso) {
